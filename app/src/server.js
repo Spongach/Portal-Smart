@@ -21,6 +21,10 @@ import rotasEquipamentos from "./rotas/equipamentos.js";
 import rotasDocumentos from "./rotas/documentos.js";
 import rotasRacks from "./rotas/racks.js";
 import rotasPainel from "./rotas/painel.js";
+import rotasMonitoramento from "./rotas/monitoramento.js";
+import rotasConformidade from "./rotas/conformidade.js";
+import { iniciarMonitoramento } from "./monitor.js";
+import { iniciarLeituraImpressoras } from "./impressoras.js";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 
@@ -110,6 +114,8 @@ await app.register(rotasEquipamentos);
 await app.register(rotasDocumentos);
 await app.register(rotasRacks);
 await app.register(rotasPainel);
+await app.register(rotasMonitoramento);
+await app.register(rotasConformidade);
 
 await app.register(fastifyStatic, {
   root: path.join(DIR, "..", "public"),
@@ -123,6 +129,8 @@ await app.register(fastifyStatic, {
 limparSessoesExpiradas();
 expurgarAuditoria();
 limparAnexosOrfaos();
+iniciarMonitoramento();
+iniciarLeituraImpressoras();
 setInterval(limparSessoesExpiradas, 15 * 60_000).unref();
 setInterval(() => { expurgarAuditoria(); limparAnexosOrfaos(); }, 24 * 3600_000).unref();
 

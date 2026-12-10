@@ -6,7 +6,7 @@
   const CATEGORIAS = [
     ["politica", "Política"], ["diretriz", "Diretriz"], ["pop", "POP — procedimento"], ["sla", "SLA interno"],
     ["plano", "Plano (contingência / continuidade)"], ["padi", "Requisito Padi (CBR)"], ["lgpd", "LGPD"],
-    ["registro", "Registro / evidência"], ["manual", "Manual técnico"], ["modelo", "Modelo / formulário"], ["outro", "Outro"]
+    ["registro", "Registro / evidência"], ["manual", "Manual técnico"], ["modelo", "Modelo / formulário"], ["norma", "Norma / lei (referência)"], ["outro", "Outro"]
   ];
   const STATUS = [["rascunho", "Rascunho"], ["vigente", "Vigente"], ["revisao", "Em revisão"], ["obsoleto", "Obsoleto"]];
   const COR_STATUS = { rascunho: "cinza", vigente: "verde", revisao: "amarelo", obsoleto: "" };
@@ -31,8 +31,12 @@
     if (item) {
       try { doc = await api.get(ctx.rotaUnidade(`documentos/${item.id}`)); } catch (e) { Util.toast(e.message, "erro"); return; }
     }
+    let requisitos = [];
+    try { requisitos = await api.get("/api/requisitos"); } catch (e) { /* segue sem */ }
+    const NOME_NORMA = { lgpd: "LGPD", padi: "Padi", interno: "Interno" };
     const classificacoes = CLASSIFICACAO.filter(([k]) => k !== "confidencial" || ctx.ehAdmin).filter(([k]) => k !== "restrito" || ctx.podeEscrever);
-    const valores = doc ? { ...doc } : { versao: "1.0", status: "rascunho", classificacao: "interno", ...(modelo || {}) };
+    const valores = doc ? { ...doc, requisitos: (doc.requisitos || []).map(String) } : { versao: "1.0", status: "rascunho", classificacao: "interno", ...(modelo || {}) };
+    if (valores.requisitos) valores.requisitos = valores.requisitos.map(String);
     UI.formulario({
       titulo: doc ? `Editar ${doc.codigo || doc.titulo}` : "Novo documento",
       enorme: true,
@@ -48,7 +52,11 @@
         { nome: "aprovado_por", rotulo: "Aprovado por", max: 100 },
         { nome: "publicado_em", rotulo: "Publicado em", tipo: "date" },
         { nome: "proxima_revisao", rotulo: "Próxima revisão", tipo: "date", dica: "Gera alerta no Início 30 dias antes" },
+        { nome: "url_referencia", rotulo: "Link oficial (opcional)", tipo: "url", largura: "inteira", placeholder: "https://…" },
         { nome: "conteudo", rotulo: "Conteúdo", tipo: "textarea", linhas: 18, max: 200000, dica: "Formatação: # Título, ## Subtítulo, - lista, 1. lista numerada, **negrito**, | tabela |. Nada de senhas aqui." },
+        ...(requisitos.length ? [{ nome: "requisitos", rotulo: "Requisitos que este documento atende (LGPD / Padi)", tipo: "checkboxes",
+          opcoes: requisitos.map((r) => [String(r.id), `${NOME_NORMA[r.norma]} · ${r.codigo} — ${r.titulo}`]),
+          dica: "Conta para o % de conformidade quando o documento estiver vigente e com a revisão em dia." }] : []),
         ...(doc ? [{ nome: "motivo", rotulo: "Motivo da alteração", max: 300, largura: "inteira", dica: "Obrigatório quando o documento está vigente. Fica no histórico de versões." }] : []),
         ...(ctx.ehAdmin ? [{ nome: "global", tipo: "checkbox", textoCheck: "Vale para todas as unidades" }] : [])
       ],
@@ -96,6 +104,7 @@
         ),
         Util.el("div", { class: "ficha-doc" },
           d.referencia ? Util.el("span", {}, "Referência: ", Util.el("strong", { text: d.referencia })) : null,
+          Util.urlSegura(d.url_referencia) ? Util.el("a", { href: Util.urlSegura(d.url_referencia), target: "_blank", rel: "noopener noreferrer", class: "chip" }, Util.svg("externo"), "Texto oficial") : null,
           d.elaborado_por ? Util.el("span", {}, "Elaborado: ", Util.el("strong", { text: d.elaborado_por })) : null,
           d.aprovado_por ? Util.el("span", {}, "Aprovado: ", Util.el("strong", { text: d.aprovado_por })) : null,
           d.publicado_em ? Util.el("span", {}, "Publicado: ", Util.el("strong", { text: Util.data(d.publicado_em) })) : null,
@@ -140,8 +149,9 @@
     catch (e) { Util.toast(e.message, "erro"); }
   }
 
-  function desenhar(lista) {
+  function desenhar(todos) {
     const { corpo, ctx } = estado;
+    const lista = todos.filter((d) => d.categoria !== "norma");
     if (!lista.length) {
       corpo.replaceChildren(UI.vazio("documento", "Nenhum documento cadastrado",
         "Guarde políticas, POPs, SLAs internos e evidências dos requisitos da Norma Padi e da LGPD, com versão, aprovação e data de revisão.",
@@ -164,7 +174,8 @@
       tbody.replaceChildren(...vis.map((d) => {
         const tr = Util.el("tr", { class: d.status === "obsoleto" ? "inativo" : "", onclick: (ev) => { if (!ev.target.closest("button,a")) visualizar(d); } },
           Util.el("td", { class: "mono nowrap", text: d.codigo || "—" }),
-          Util.el("td", {}, Util.el("strong", { text: d.titulo }), d.referencia ? Util.el("small", { class: "sub-celula", text: d.referencia }) : null),
+          Util.el("td", {}, Util.el("strong", { text: d.titulo }), d.referencia ? Util.el("small", { class: "sub-celula", text: d.referencia }) : null,
+            d.requisitos_codigos ? Util.el("small", { class: "sub-celula", text: "Atende: " + d.requisitos_codigos }) : null),
           Util.el("td", { text: rot(CATEGORIAS, d.categoria) }),
           Util.el("td", {}, UI.selo("v" + d.versao), UI.selo(rot(STATUS, d.status), COR_STATUS[d.status])),
           Util.el("td", {}, UI.selo(rot(CLASSIFICACAO, d.classificacao).split(" —")[0], COR_CLASS[d.classificacao]), d.global ? UI.selo("Todas", "azul") : null),
@@ -192,29 +203,141 @@
     aplicar();
   }
 
+
+  // ======================= CONFORMIDADE =======================
+  const STATUS_REQ = {
+    atendido: ["Atendido", "verde"], revisao_vencida: ["Revisão vencida", "vermelho"],
+    em_andamento: ["Em elaboração", "amarelo"], pendente: ["Pendente", "cinza"]
+  };
+  const NOMES_NORMA = { lgpd: "LGPD — Lei 13.709/2018", padi: "Norma Padi (CBR) — itens de TI", interno: "Requisitos internos" };
+
+  function editarRequisito(r) {
+    UI.formulario({
+      titulo: r ? `Editar ${r.codigo}` : "Novo requisito",
+      campos: [
+        { nome: "norma", rotulo: "Norma", tipo: "select", opcoes: [["lgpd", "LGPD"], ["padi", "Norma Padi"], ["interno", "Interno"]] },
+        { nome: "codigo", rotulo: "Código", obrig: true, max: 30, placeholder: "Ex.: item da norma" },
+        { nome: "titulo", rotulo: "Título", obrig: true, max: 200, largura: "inteira" },
+        { nome: "referencia", rotulo: "Referência", max: 120, placeholder: "Art. 46 / item 6.3" },
+        { nome: "ordem", rotulo: "Ordem", tipo: "number", min: 0 },
+        { nome: "descricao", rotulo: "O que se espera", tipo: "textarea", max: 1000 }
+      ],
+      valores: r || { norma: "padi", ordem: 0 },
+      salvar: async (d) => {
+        if (r) await api.put(`/api/admin/requisitos/${r.id}`, d); else await api.post("/api/admin/requisitos", d);
+        Util.toast("Requisito salvo."); carregarConformidade();
+      },
+      extraAcoes: r ? [{ texto: "Desativar", classe: "botao-sec perigo-texto", aoClicar: async (e, f) => {
+        if (!(await UI.confirmar(`Desativar o requisito ${r.codigo}? Ele sai do cálculo de conformidade.`, { textoOk: "Desativar", perigo: true }))) return;
+        await api.del(`/api/admin/requisitos/${r.id}`); f(); carregarConformidade();
+      } }] : []
+    });
+  }
+
+  async function carregarConformidade() {
+    const { ctx, corpo } = estado;
+    corpo.replaceChildren(UI.carregando());
+    let c;
+    try { c = await api.get(ctx.rotaUnidade("conformidade")); } catch (e) { corpo.replaceChildren(UI.erro(e.message, carregarConformidade)); return; }
+    const resumo = Util.el("div", { class: "conf-resumo" },
+      Util.el("div", { class: "conf-geral" }, Util.el("span", { text: "Conformidade documental" }), Util.el("strong", { text: c.geral.percentual == null ? "—" : `${c.geral.percentual}%` }),
+        Util.el("small", { text: `${c.geral.atendidos} de ${c.geral.total} requisitos atendidos` })),
+      Object.entries(c.resumo).map(([norma, r]) => Util.el("div", { class: "conf-norma" }, Util.el("span", { text: NOMES_NORMA[norma] }), UI.barraPct(r.percentual, `${r.atendidos}/${r.total}`)))
+    );
+    const evid = Util.el("div", { class: "grafico-card" },
+      Util.el("div", { class: "grafico-titulo" }, Util.el("strong", { text: "Evidências automáticas" }), Util.el("span", { text: "calculadas a partir dos cadastros do portal" })),
+      c.evidencias.length ? Util.el("ul", { class: "lista-evidencias" }, c.evidencias.map((e) => Util.el("li", {},
+        Util.el("div", {}, Util.el("strong", { text: e.rotulo }), Util.el("small", { class: "sub-celula", text: `${e.requisito}${e.total != null ? ` · ${e.ok} de ${e.total}` : ` · ${e.ok} registros`}${e.semData ? ` · ${e.semData} sem data cadastrada` : ""}` })),
+        UI.barraPct(e.percentual)))) : Util.el("p", { class: "dica", text: "Cadastre equipamentos, contratos e serviços para gerar evidências." })
+    );
+    const grupos = ["lgpd", "padi", "interno"].map((norma) => {
+      const reqs = c.requisitos.filter((r) => r.norma === norma);
+      if (!reqs.length) return null;
+      return Util.el("section", { class: "grupo-req" },
+        Util.el("h3", { class: "titulo-grupo" }, NOMES_NORMA[norma], Util.el("span", { text: String(reqs.length) })),
+        norma === "padi" ? Util.el("p", { class: "dica", text: "Lista sugerida de itens de TI. Ajuste códigos e títulos aos requisitos da Norma Padi vigente (administradores podem editar)." }) : null,
+        Util.el("div", { class: "tabela-caixa" }, Util.el("table", { class: "tabela" },
+          Util.el("thead", {}, Util.el("tr", {}, ["Requisito", "Situação", "Documentos", ""].map((h) => Util.el("th", { text: h })))),
+          Util.el("tbody", {}, reqs.map((r) => {
+            const [rotulo, cor] = STATUS_REQ[r.status];
+            return Util.el("tr", {},
+              Util.el("td", {}, Util.el("strong", { text: `${r.codigo} — ${r.titulo}` }), Util.el("small", { class: "sub-celula", text: [r.referencia, r.descricao].filter(Boolean).join(" · ") })),
+              Util.el("td", {}, UI.selo(rotulo, cor)),
+              Util.el("td", {}, r.documentos.length ? r.documentos.map((d) => d.id
+                ? Util.el("button", { type: "button", class: "link-botao doc-vinculado", onclick: () => visualizar(d), text: `${d.codigo ? d.codigo + " " : ""}${d.titulo} (v${d.versao})` })
+                : Util.el("span", { class: "dica", text: d.titulo })) : Util.el("span", { class: "dica", text: "—" })),
+              Util.el("td", { class: "col-acoes" }, Util.el("div", { class: "acoes-linha" },
+                estado.ctx.podeEscrever && r.status === "pendente" ? Util.el("button", { type: "button", class: "botao-sec compacto", onclick: () => editar(null, { titulo: r.titulo, referencia: r.referencia, categoria: r.norma === "lgpd" ? "lgpd" : r.norma === "padi" ? "padi" : "politica", requisitos: [String(r.id)] }) }, Util.svg("mais"), "Criar documento") : null,
+                estado.ctx.ehAdmin ? UI.botaoIcone("editar", "Editar requisito", () => editarRequisito(r)) : null)));
+          }))
+        ))
+      );
+    });
+    corpo.replaceChildren(resumo, evid, ...grupos.filter(Boolean));
+  }
+
+  // ======================= NORMAS E LEIS =======================
+  async function carregarNormas() {
+    const { ctx, corpo } = estado;
+    corpo.replaceChildren(UI.carregando());
+    let lista;
+    try { lista = (await api.get(ctx.rotaUnidade("documentos"))).filter((d) => d.categoria === "norma"); }
+    catch (e) { corpo.replaceChildren(UI.erro(e.message, carregarNormas)); return; }
+    if (!lista.length) {
+      corpo.replaceChildren(UI.vazio("documento", "Nenhuma norma cadastrada", "Guarde aqui as leis e normas que a clínica segue, com o PDF oficial anexado."));
+      return;
+    }
+    corpo.replaceChildren(Util.el("div", { class: "grade-normas" }, lista.map((d) => {
+      const url = Util.urlSegura(d.url_referencia);
+      const card = Util.el("article", { class: "norma-card" },
+        Util.el("div", { class: "norma-icone" }, Util.svg("escudo")),
+        Util.el("div", { class: "norma-texto" },
+          Util.el("strong", { text: d.titulo }),
+          Util.el("span", { text: [d.referencia, d.versao && d.versao !== "1.0" ? "versão " + d.versao : ""].filter(Boolean).join(" · ") }),
+          Util.el("div", { class: "meta-linha" },
+            d.qtd_anexos ? UI.selo(`${d.qtd_anexos} arquivo(s)`, "azul") : UI.selo("PDF oficial não anexado", "amarelo"),
+            d.global ? UI.selo("Todas as unidades") : null)),
+        Util.el("div", { class: "acoes-linha" },
+          Util.el("button", { type: "button", class: "botao compacto", onclick: () => visualizar(d) }, Util.svg("olho"), "Abrir"),
+          url ? Util.el("a", { class: "botao-sec", href: url, target: "_blank", rel: "noopener noreferrer" }, Util.svg("externo"), "Site oficial") : null)
+      );
+      card.dataset.busca = Util.normalizar(`${d.titulo} ${d.referencia}`);
+      return card;
+    })),
+    Util.el("p", { class: "nota" }, Util.svg("arquivo"), "Abra a norma e use \"Anexar arquivo\" para guardar o PDF oficial (LGPD do site do Planalto, Norma Padi fornecida pelo CBR). O resumo da LGPD é material de apoio e não substitui o texto da lei."));
+  }
+
   function filtrar(termo) {
     const t = Util.normalizar(termo);
     if (!estado.corpo) return;
-    estado.corpo.querySelectorAll("tbody tr").forEach((tr) => tr.classList.toggle("oculto", !!t && !tr.dataset.busca.includes(t)));
+    estado.corpo.querySelectorAll("tbody tr[data-busca], .norma-card").forEach((tr) => tr.classList.toggle("oculto", !!t && !tr.dataset.busca.includes(t)));
   }
 
   async function carregar() {
+    if (estado.aba === "conformidade") return carregarConformidade();
+    if (estado.aba === "normas") return carregarNormas();
     try { desenhar(await api.get(estado.ctx.rotaUnidade("documentos"))); }
     catch (e) { estado.corpo.replaceChildren(UI.erro(e.message, carregar)); }
   }
 
   window.Smart.views.documentacao = {
-    render(alvo, ctx) {
-      estado = { ctx, corpo: Util.el("div", {}, UI.carregando()), categoria: "", status: "" };
-      alvo.append(
-        Util.el("div", { class: "secao-topo" },
-          Util.el("h2", { text: "Documentação" }),
-          ctx.podeEscrever ? Util.el("button", { type: "button", class: "botao compacto", onclick: escolherModelo }, Util.svg("mais"), "Novo documento") : null
-        ),
-        Util.el("p", { class: "nota" }, Util.svg("escudo"),
-          "Controle de documentos: versão, aprovação, revisão e histórico. Leitura de documentos restritos e confidenciais fica registrada na auditoria."),
+    render(alvo, ctx, params) {
+      const aba = ["conformidade", "normas"].includes(params[0]) ? params[0] : "documentos";
+      estado = { ctx, aba, corpo: Util.el("div", {}, UI.carregando()), categoria: "", status: "" };
+      const titulos = { documentos: "Documentação", conformidade: "Conformidade LGPD e Padi", normas: "Normas e leis" };
+      const botoes = {
+        documentos: ctx.podeEscrever ? Util.el("button", { type: "button", class: "botao compacto", onclick: escolherModelo }, Util.svg("mais"), "Novo documento") : null,
+        conformidade: ctx.ehAdmin ? Util.el("button", { type: "button", class: "botao-sec", onclick: () => editarRequisito(null) }, Util.svg("mais"), "Novo requisito") : null,
+        normas: ctx.ehAdmin ? Util.el("button", { type: "button", class: "botao compacto", onclick: () => editar(null, { categoria: "norma", status: "vigente", global: true }) }, Util.svg("mais"), "Adicionar norma ou lei") : null
+      };
+      alvo.append(...[
+        UI.subabas([["#/documentacao", "Documentos"], ["#/documentacao/conformidade", "Conformidade"], ["#/documentacao/normas", "Normas e leis"]],
+          aba === "documentos" ? "#/documentacao" : `#/documentacao/${aba}`),
+        Util.el("div", { class: "secao-topo" }, Util.el("h2", { text: titulos[aba] }), botoes[aba]),
+        aba === "documentos" ? Util.el("p", { class: "nota" }, Util.svg("escudo"),
+          "Controle de documentos: versão, aprovação, revisão e histórico. Leitura de documentos restritos e confidenciais fica registrada na auditoria.") : null,
         estado.corpo
-      );
+      ].filter(Boolean));
       carregar();
     },
     filtrar

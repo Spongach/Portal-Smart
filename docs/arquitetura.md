@@ -55,6 +55,8 @@ A Smart atende várias unidades e clientes, e o objetivo futuro é vender o port
 | Container | Usuário sem root, sistema de arquivos somente leitura (exceto `/data`), `cap_drop: ALL`, `no-new-privileges` |
 | Senhas de equipamentos | **O portal não guarda.** Use um cofre (Vaultwarden/Passbolt). O portal guarda só IP e forma de acesso |
 | Upload de arquivos | Só PDF, XML, PNG/JPG, DOCX/XLSX/ODT/ODS, até 20 MB, com o **conteúdo conferido** (não só a extensão). Arquivo salvo com nome aleatório fora da pasta pública, `chmod 600`, SHA-256 registrado. Download só por quem tem acesso ao registro, sempre auditado |
+| Monitoramento | Checagens saem do servidor do portal para a rede interna. Só técnicos/admins configuram alvos; o teste HTTP não guarda nem mostra o conteúdo da resposta. ICMP sem root (sem capabilities extras no container) |
+| SNMP | Somente leitura (GET/WALK) da Printer-MIB; comunidade guardada no cadastro da impressora. Recomenda-se comunidade diferente de `public` e ACL na impressora limitando ao IP do portal |
 | Documentos | Classificação **interno / restrito / confidencial** filtrada no servidor. Leitura de restrito/confidencial fica na auditoria. Documento vigente só muda com motivo, e a versão anterior vai para o histórico |
 
 ## Auditoria
@@ -67,6 +69,8 @@ Ficam registrados login (sucesso, falha e bloqueio), logout, ativação e falhas
 |---|---|
 | **Dados pessoais tratados** | Colaboradores: login, nome, e-mail, IP e horários de acesso. Fornecedores: nome, telefone, WhatsApp e e-mail de contato |
 | **Dados de pacientes** | **Nenhum.** RIS, PACS e outros sistemas clínicos aparecem só como link. Atenção: notas fiscais, laudos e documentos anexados **não devem** conter dados de pacientes. Se um laudo de equipamento citar paciente, anonimize antes de anexar |
+| **Inventário de PCs (GLPI)** | Inclui o login do usuário logado e a lista de softwares — dado pessoal de colaborador, base legal: legítimo interesse (gestão e segurança de TI). Visível só para usuários do portal com acesso à unidade |
+| **Monitoramento e impressoras** | Não tratam dados pessoais |
 | **Notas fiscais e contratos** | Contêm dados de pessoas jurídicas e, às vezes, de representantes (nome, CPF em NF de autônomo). Base legal: execução de contrato e obrigação legal/fiscal (art. 7º, II e V). Retenção sugerida: 5 anos (prazo fiscal) |
 | **Base legal** | Execução de contrato e legítimo interesse (operação e segurança de TI), art. 7º, V e IX |
 | **Finalidade** | Controle de acesso, rastreabilidade e organização do suporte de TI |
@@ -83,17 +87,18 @@ Ficam registrados login (sucesso, falha e bloqueio), logout, ativação e falhas
 - [x] **0.1:** telas de login, seleção de unidade e portal
 - [x] **0.2:** backend, login com 2FA, links, servidores, fornecedores, projetos/kanban, GLPI (leitura), administração, auditoria
 - [x] **0.3:** painel com alertas, equipamentos (+ importação GLPI), contratos, serviços realizados com NF, documentação controlada, racks
-- [ ] **0.4 (a definir juntos):**
+- [x] **0.4:** monitoramento, SNMP das impressoras, ficha do PC (GLPI), indicadores de chamados, gasto por fornecedor, parque, conformidade LGPD/Padi, normas e leis
+- [ ] **0.5 (a definir juntos):**
   - [ ] Racks: portas, patch e cabeamento
   - [ ] Planta da clínica e da sala de servidores
   - [ ] Chat interno
   - [ ] Abrir chamado no GLPI direto do portal
   - [ ] Exportar cadastros para CSV/Excel
-- [ ] **0.5:**
+- [ ] **0.6:**
   - [ ] Login opcional via OIDC (Keycloak) ou LDAP (AD/UCS), mantendo o 2FA
   - [ ] Status online/offline dos equipamentos (ping/HTTP)
-- [ ] **0.6:**
-  - [ ] Notificações de prazos de projetos
+- [ ] **0.7:**
+  - [ ] Notificações (e-mail/Telegram quando algo cair ou vencer) de prazos de projetos
   - [ ] Comentários nas tarefas
   - [ ] Anexos
 - [ ] **1.0 produto:**

@@ -9,6 +9,9 @@ ENV NODE_ENV=production \
 
 WORKDIR /app
 
+# ping (ICMP sem privilégio de root — o Docker libera via net.ipv4.ping_group_range)
+RUN apk add --no-cache iputils
+
 # dependências primeiro (aproveita cache de camadas)
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force

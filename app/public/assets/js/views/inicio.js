@@ -11,6 +11,7 @@
     { nome: "url", rotulo: "Endereço (URL)", tipo: "url", obrig: true, largura: "inteira", placeholder: "https://…" },
     { nome: "descricao", rotulo: "Descrição", max: 200, largura: "inteira" },
     { nome: "ordem", rotulo: "Ordem", tipo: "number", min: 0, dica: "Menor aparece primeiro" },
+    { nome: "monitorar", tipo: "checkbox", textoCheck: "Monitorar se o sistema está no ar (HTTP, a cada minuto)" },
     ...(ctx.ehAdmin ? [{ nome: "global", tipo: "checkbox", textoCheck: "Mostrar em todas as unidades" }] : [])
   ];
 
@@ -19,7 +20,7 @@
     UI.formulario({
       titulo: item ? "Editar link" : "Novo link",
       campos: CAMPOS(ctx),
-      valores: item || { categoria: "Geral", ordem: 0 },
+      valores: item ? { ...item, monitorar: !!item.monitor } : { categoria: "Geral", ordem: 0 },
       salvar: async (d) => {
         if (item) await api.put(ctx.rotaUnidade(`links/${item.id}`), d);
         else await api.post(ctx.rotaUnidade("links"), d);
@@ -46,7 +47,7 @@
     const url = Util.urlSegura(item.url);
     const card = Util.el("div", { class: "link-card" },
       Util.el("a", { class: "link-area", href: url || "#", target: "_blank", rel: "noopener noreferrer" },
-        Util.el("span", { class: "link-ico", text: Util.iniciais(item.nome) }),
+        Util.el("span", { class: "link-ico", text: Util.iniciais(item.nome) }, item.monitor ? UI.statusMonitor(item.monitor, true) : null),
         Util.el("span", { class: "link-texto" },
           Util.el("strong", { text: item.nome }),
           Util.el("span", { text: item.descricao || Util.host(item.url) })
@@ -146,16 +147,19 @@
     const n = p.numeros;
     const eq = n.equipamentos;
     const totalEq = Object.values(eq).reduce((a, b) => a + b, 0);
+    const disp = p.disponibilidade;
+    const conf = p.conformidade.geral;
     const tiles = [
       p.chamados && !p.chamados.erro
         ? tile("chamado", "Chamados abertos", String(p.chamados.abertos), p.chamados.altaPrioridade ? `${p.chamados.altaPrioridade} de prioridade alta` : "no GLPI", "#/chamados", p.chamados.altaPrioridade > 0)
         : null,
-      tile("equipamento", "Equipamentos", String(totalEq), `${eq.computador} PCs · ${eq.medico} médicos · ${eq.nobreak} nobreaks · ${eq.impressora} impressoras`, "#/equipamentos"),
-      tile("alerta", "Em manutenção", String(n.emManutencao), "equipamentos parados", "#/equipamentos", n.emManutencao > 0),
+      tile("servidor", "Disponibilidade", disp.total ? `${disp.online}/${disp.total}` : "—",
+        disp.total ? (disp.offline ? `${disp.offline} fora do ar` : "tudo no ar") : "nada monitorado ainda", "#/servidores", disp.offline > 0),
+      tile("equipamento", "Equipamentos", String(totalEq), n.emManutencao ? `${n.emManutencao} em manutenção` : `${eq.computador} PCs · ${eq.medico} médicos`, "#/equipamentos", n.emManutencao > 0),
       tile("dinheiro", "Serviços no mês", Util.moeda(n.gastoMes), `${n.servicosMes} serviço(s)`, "#/fornecedores/servicos"),
       tile("dinheiro", "A pagar", Util.moeda(n.pagamentosPendentes), `${n.qtdPagamentosPendentes} pendente(s)`, "#/fornecedores/servicos", n.qtdPagamentosPendentes > 0),
       tile("kanban", "Projetos ativos", String(n.projetosAtivos), n.projetosAtrasados ? `${n.projetosAtrasados} com prazo vencido` : "em dia", "#/projetos", n.projetosAtrasados > 0),
-      tile("arquivo", "Contratos vigentes", String(n.contratosVigentes), null, "#/fornecedores/contratos")
+      tile("escudo", "Conformidade", conf.percentual == null ? "—" : `${conf.percentual}%`, `${conf.atendidos}/${conf.total} requisitos LGPD/Padi`, "#/documentacao/conformidade", conf.percentual != null && conf.percentual < 60)
     ];
 
     const COR = { vencido: "vermelho", proximo: "amarelo" };
@@ -164,10 +168,14 @@
           Util.el("a", { href: a.rota },
             Util.el("span", { class: "alerta-icone" }, Util.svg(a.nivel === "vencido" ? "alerta" : "calendario")),
             Util.el("span", { class: "alerta-texto" }, Util.el("strong", { text: a.grupo }), Util.el("span", { text: a.titulo })),
-            UI.selo((a.nivel === "vencido" ? "venceu " : "vence ") + Util.data(a.data), COR[a.nivel])
+            a.grupo === "Fora do ar" ? UI.selo("agora", "vermelho")
+              : a.grupo === "Suprimento baixo" ? UI.selo("trocar", COR[a.nivel])
+              : UI.selo((a.nivel === "vencido" ? "venceu " : "vence ") + Util.data(a.data), COR[a.nivel])
           ))))
       : Util.el("div", { class: "sem-alertas" }, Util.svg("escudo"), "Nada vencendo nos próximos 30 dias.");
 
+    const linha3 = Util.el("div", { class: "painel-linha tres" },
+      cardChamados(ctx), cardFornecedores(p.gastoFornecedores), cardParque(ctx));
     alvo.replaceChildren(
       Util.el("div", { class: "tiles" }, tiles),
       Util.el("div", { class: "painel-linha" },
@@ -176,8 +184,71 @@
             Util.el("span", { text: p.totalAlertas ? `${p.totalAlertas} item(ns) vencidos ou vencendo` : "" })),
           listaAlertas),
         graficoGastos(p.gastos6m)
-      )
+      ),
+      linha3
     );
+  }
+
+  /** Barras horizontais de uma série (valor ao lado, texto nas cores de texto). */
+  function barrasH(itens, formatar, maxItens = 6) {
+    const lista = itens.slice(0, maxItens);
+    const max = Math.max(...lista.map((i) => i.valor), 1);
+    return Util.el("ul", { class: "barras-h" }, lista.map((i) => {
+      const b = Util.el("span", { class: "barra-h" });
+      b.style.width = Math.max(2, Math.round((i.valor / max) * 100)) + "%";
+      return Util.el("li", { title: `${i.rotulo}: ${formatar(i.valor)}` },
+        Util.el("span", { class: "barra-h-rotulo", text: i.rotulo }),
+        Util.el("span", { class: "barra-h-trilho" }, b),
+        Util.el("span", { class: "barra-h-valor", text: formatar(i.valor) }, i.extra ? Util.el("small", { text: i.extra }) : null));
+    }));
+  }
+
+  function cardChamados(ctx) {
+    const card = Util.el("div", { class: "grafico-card" },
+      Util.el("div", { class: "grafico-titulo" }, Util.el("strong", { text: "Chamados por categoria" }), Util.el("span", { text: "últimos 90 dias" })),
+      UI.carregando());
+    api.get(ctx.rotaUnidade("chamados/indicadores?dias=90")).then((r) => {
+      card.lastChild.remove();
+      if (!r.configurado) { card.append(Util.el("p", { class: "dica", text: "Configure a integração com o GLPI para ver os indicadores." })); return; }
+      if (!r.total) { card.append(Util.el("p", { class: "dica", text: "Nenhum chamado no período." })); return; }
+      const horas = (h) => (h == null ? "—" : h < 24 ? `${h.toLocaleString("pt-BR")} h` : `${(h / 24).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} ${Math.round((h / 24) * 10) / 10 === 1 ? "dia" : "dias"}`);
+      card.append(
+        Util.el("div", { class: "mini-numeros" },
+          Util.el("div", {}, Util.el("strong", { text: String(r.total) }), Util.el("span", { text: "abertos no período" })),
+          Util.el("div", {}, Util.el("strong", { text: horas(r.tempoMedioHoras) }), Util.el("span", { text: "tempo médio de solução" }))),
+        barrasH(r.porCategoria.map((c) => ({ rotulo: c.categoria, valor: c.total, extra: c.tempoMedioHoras != null ? ` · ${horas(c.tempoMedioHoras)}` : "" })), (v) => String(v)),
+        Util.el("a", { class: "link-card-rodape", href: "#/chamados", text: "Ver indicadores completos →" })
+      );
+    }).catch(() => { card.lastChild.replaceWith(Util.el("p", { class: "dica", text: "GLPI indisponível agora." })); });
+    return card;
+  }
+
+  function cardFornecedores(g) {
+    const total = g.itens.reduce((t, i) => t + i.total, 0);
+    return Util.el("div", { class: "grafico-card" },
+      Util.el("div", { class: "grafico-titulo" }, Util.el("strong", { text: `Gasto por fornecedor em ${g.ano}` }), Util.el("span", { text: Util.moeda(total) })),
+      g.itens.length ? barrasH(g.itens.map((i) => ({ rotulo: i.fornecedor, valor: i.total })), (v) => Util.moeda(v)) : Util.el("p", { class: "dica", text: "Nenhum serviço com valor lançado no ano." }),
+      Util.el("a", { class: "link-card-rodape", href: "#/fornecedores/servicos", text: "Ver serviços realizados →" })
+    );
+  }
+
+  function cardParque(ctx) {
+    const card = Util.el("div", { class: "grafico-card" },
+      Util.el("div", { class: "grafico-titulo" }, Util.el("strong", { text: "Parque de computadores" }), Util.el("span", { text: "" })),
+      UI.carregando());
+    api.get(ctx.rotaUnidade("equipamentos/resumo-parque")).then((r) => {
+      card.lastChild.remove();
+      card.querySelector(".grafico-titulo span").textContent = `${r.total} ativo(s)`;
+      if (!r.total) { card.append(Util.el("p", { class: "dica", text: "Nenhum computador cadastrado. Importe do GLPI em Equipamentos." })); return; }
+      card.append(
+        Util.el("h4", { class: "sub-card", text: "Idade (pela data de compra)" }),
+        barrasH(r.idade.filter((i) => i.n).map((i) => ({ rotulo: i.faixa, valor: i.n })), (v) => String(v)),
+        Util.el("h4", { class: "sub-card", text: "Sistema operacional" }),
+        barrasH(r.sistemas.map((i) => ({ rotulo: i.nome, valor: i.n })), (v) => String(v), 5),
+        Util.el("a", { class: "link-card-rodape", href: "#/equipamentos/computador", text: "Ver computadores →" })
+      );
+    }).catch(() => card.lastChild.remove());
+    return card;
   }
 
   window.Smart.views.inicio = {

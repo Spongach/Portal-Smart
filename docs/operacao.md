@@ -116,6 +116,45 @@ O mesmo usuário de serviço precisa de **leitura em Computadores e Impressoras*
 
 Nobreaks e equipamentos médicos normalmente não são inventariados pelo agente. Se vocês cadastram esses itens no GLPI (como Dispositivo ou ativo personalizado do GLPI 11), informe o tipo em `GLPI_ITEMTYPE_NOBREAK` / `GLPI_ITEMTYPE_MEDICO`.
 
+## Monitoramento de disponibilidade
+
+Em **Servidores**, edite o equipamento e marque **Monitorar**. Escolha como checar:
+
+| Tipo | Quando usar | Observação |
+|---|---|---|
+| **Ping** | Qualquer equipamento com IP | Exige ICMP liberado no firewall do equipamento. A imagem já traz o `ping` e o Docker permite ICMP sem root. Se aparecer "sem permissão para ping", use a checagem por porta |
+| **Porta TCP** | Servidores (22 SSH, 3389 RDP, 445 SMB, 5432 banco…) | Mais fiel: confirma que o **serviço** está de pé, não só a placa de rede |
+| **HTTP(S)** | Sistemas web (GLPI, RIS, PACS web) | Online se responder com código < 500. Certificado autoassinado é aceito (só testa disponibilidade) |
+
+- "Fora do ar" só depois de **2 falhas seguidas** (evita alarme por um pacote perdido).
+- Histórico de checagens: 7 dias (para o % de 24h). Eventos de queda/retorno: 90 dias.
+- O servidor do portal precisa alcançar os IPs monitorados (mesma rede ou rota/VPN).
+
+## Toner e contador das impressoras (SNMP)
+
+1. Na impressora, ative o **SNMP v1/v2c** (menu de rede ou página web). A comunidade padrão é `public`.
+2. Libere **UDP 161** do servidor do portal até as impressoras.
+3. Em **Equipamentos → Impressoras**, confira o **IP** e a conexão "Rede". Se a comunidade não for `public`, informe no cadastro.
+4. A leitura roda a cada 30 min. Na ficha da impressora há o botão **Ler agora**.
+
+Toner abaixo de 15% aparece em **Atenção** no Início. Os contadores ficam guardados por 13 meses (páginas por mês).
+
+## Ficha completa dos PCs (GLPI)
+
+Ao abrir um computador importado do GLPI, o portal busca processador, memória, discos (com espaço livre), rede, placa de vídeo, sistema operacional, dados de compra/garantia e softwares instalados. A leitura fica guardada; o botão **Atualizar do GLPI** busca de novo. Campos vazios do portal (processador, memória, armazenamento, SO, data de compra e garantia) são preenchidos automaticamente — o que já foi digitado não é sobrescrito.
+
+O usuário de serviço do GLPI precisa de leitura em **Computadores**, incluindo componentes, volumes, portas de rede, informações financeiras e softwares.
+
+## Conformidade LGPD e Padi
+
+Em **Documentação → Conformidade**:
+
+- Cada requisito fica **Atendido** quando há pelo menos um documento **vigente** e com **revisão em dia** vinculado a ele.
+- A lista da LGPD vem pronta com os artigos. A lista da **Padi é uma sugestão de itens de TI**: um administrador deve ajustar códigos e títulos ao texto da Norma Padi vigente.
+- "Evidências automáticas" saem dos cadastros: preventiva/calibração/controle de qualidade em dia, contratos com documento anexado, serviços com NF, documentos com revisão em dia e auditoria ativa.
+
+Em **Normas e leis**, anexe o PDF oficial da LGPD (site do Planalto) e o PDF da Norma Padi fornecido pelo CBR.
+
 ## Recuperação de acesso
 
 | Situação | O que fazer |

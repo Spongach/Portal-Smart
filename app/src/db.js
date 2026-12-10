@@ -3,6 +3,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { config } from "./config.js";
 import { hashSenha, gerarSenhaTemporaria } from "./seguranca.js";
+import { semearConformidade } from "./conformidade-base.js";
 
 export const db = new DatabaseSync(config.bancoArquivo);
 db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
@@ -322,7 +323,75 @@ const MIGRACOES = [
     enviado_em INTEGER NOT NULL
   );
   CREATE INDEX idx_anexos_entidade ON anexos(entidade, entidade_id);
+  `,
+
+  // 3 — v0.4: monitoramento, leituras de impressoras, detalhe GLPI, requisitos de conformidade, normas
   `
+  CREATE TABLE monitores (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    unidade_id TEXT REFERENCES unidades(id) ON DELETE CASCADE,
+    origem TEXT NOT NULL CHECK (origem IN ('servidor','link')),
+    origem_id INTEGER NOT NULL,
+    tipo TEXT NOT NULL CHECK (tipo IN ('ping','tcp','http')),
+    alvo TEXT NOT NULL,
+    porta INTEGER,
+    ativo INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'pendente' CHECK (status IN ('pendente','online','offline','erro')),
+    latencia_ms INTEGER,
+    ultimo_erro TEXT,
+    falhas_seguidas INTEGER NOT NULL DEFAULT 0,
+    ultima_checagem INTEGER,
+    mudou_em INTEGER,
+    UNIQUE (origem, origem_id)
+  );
+  CREATE TABLE monitor_checagens (
+    monitor_id INTEGER NOT NULL REFERENCES monitores(id) ON DELETE CASCADE,
+    quando INTEGER NOT NULL,
+    ok INTEGER NOT NULL,
+    latencia_ms INTEGER
+  );
+  CREATE INDEX idx_checagens ON monitor_checagens(monitor_id, quando);
+  CREATE TABLE monitor_eventos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    monitor_id INTEGER NOT NULL REFERENCES monitores(id) ON DELETE CASCADE,
+    quando INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    detalhe TEXT
+  );
+  CREATE INDEX idx_monitor_eventos ON monitor_eventos(monitor_id, quando);
+
+  CREATE TABLE impressora_leituras (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    equipamento_id INTEGER NOT NULL REFERENCES equipamentos(id) ON DELETE CASCADE,
+    quando INTEGER NOT NULL,
+    contador INTEGER,
+    suprimentos TEXT NOT NULL DEFAULT '[]',
+    erro TEXT
+  );
+  CREATE INDEX idx_imp_leituras ON impressora_leituras(equipamento_id, quando);
+
+  ALTER TABLE equipamentos ADD COLUMN glpi_detalhe TEXT;
+  ALTER TABLE equipamentos ADD COLUMN glpi_detalhe_em INTEGER;
+
+  ALTER TABLE documentos ADD COLUMN url_referencia TEXT NOT NULL DEFAULT '';
+
+  CREATE TABLE requisitos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    norma TEXT NOT NULL CHECK (norma IN ('lgpd','padi','interno')),
+    codigo TEXT NOT NULL UNIQUE,
+    titulo TEXT NOT NULL,
+    descricao TEXT NOT NULL DEFAULT '',
+    referencia TEXT NOT NULL DEFAULT '',
+    ordem INTEGER NOT NULL DEFAULT 0,
+    ativo INTEGER NOT NULL DEFAULT 1
+  );
+  CREATE TABLE documento_requisitos (
+    documento_id INTEGER NOT NULL REFERENCES documentos(id) ON DELETE CASCADE,
+    requisito_id INTEGER NOT NULL REFERENCES requisitos(id) ON DELETE CASCADE,
+    PRIMARY KEY (documento_id, requisito_id)
+  );
+  `,
+  (db) => semearConformidade(db)
 ];
 
 function migrar() {
@@ -332,7 +401,7 @@ function migrar() {
     const versao = i + 1;
     if (versao <= atual) return;
     transacao(() => {
-      db.exec(sql);
+      if (typeof sql === "function") sql(db); else db.exec(sql);
       db.prepare("INSERT INTO _migracoes (versao, aplicada_em) VALUES (?, ?)").run(versao, Date.now());
     });
     console.log(`[db] migração ${versao} aplicada`);

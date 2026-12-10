@@ -9,7 +9,7 @@ import { ErroHttp, exigirUnidade, exigirEscrita } from "../sessao.js";
 import { removerAnexosDe } from "./anexos.js";
 
 export const CATEGORIAS_DOC = [
-  "politica", "diretriz", "pop", "sla", "plano", "padi", "lgpd", "registro", "manual", "modelo", "outro"
+  "politica", "diretriz", "pop", "sla", "plano", "padi", "lgpd", "registro", "manual", "modelo", "norma", "outro"
 ];
 
 const CAMPOS = {
@@ -24,11 +24,31 @@ const CAMPOS = {
   aprovado_por: { tipo: "texto", max: 100, rotulo: "Aprovado por" },
   publicado_em: { tipo: "data", rotulo: "Data de publicação" },
   proxima_revisao: { tipo: "data", rotulo: "Próxima revisão" },
-  conteudo: { tipo: "texto", max: 200000, rotulo: "Conteúdo" }
+  conteudo: { tipo: "texto", max: 200000, rotulo: "Conteúdo" },
+  url_referencia: { tipo: "url", rotulo: "Link oficial" }
 };
 
+/** Lista de ids de requisitos enviada pelo formulário. */
+function lerRequisitos(body) {
+  if (!Array.isArray(body?.requisitos)) return null;
+  const ids = [...new Set(body.requisitos.map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+  if (ids.length) {
+    const validos = db.prepare(`SELECT COUNT(*) AS n FROM requisitos WHERE id IN (${ids.map(() => "?").join(",")})`).get(...ids).n;
+    if (validos !== ids.length) throw new ErroHttp(400, "Requisito inválido.");
+  }
+  return ids;
+}
+function gravarRequisitos(docId, ids) {
+  if (ids === null) return;
+  db.prepare("DELETE FROM documento_requisitos WHERE documento_id = ?").run(docId);
+  const ins = db.prepare("INSERT INTO documento_requisitos (documento_id, requisito_id) VALUES (?, ?)");
+  ids.forEach((r) => ins.run(docId, r));
+}
+const requisitosDo = (docId) => db.prepare("SELECT requisito_id FROM documento_requisitos WHERE documento_id = ?").all(docId).map((x) => x.requisito_id);
+
 const SELECT_LISTA = `SELECT t.id, t.unidade_id, t.codigo, t.titulo, t.categoria, t.referencia, t.versao, t.status, t.classificacao,
-  t.elaborado_por, t.aprovado_por, t.publicado_em, t.proxima_revisao, t.atualizado_em, length(t.conteudo) AS tamanho_conteudo,
+  t.elaborado_por, t.aprovado_por, t.publicado_em, t.proxima_revisao, t.atualizado_em, t.url_referencia, length(t.conteudo) AS tamanho_conteudo,
+  (SELECT group_concat(r.codigo, ', ') FROM documento_requisitos dr JOIN requisitos r ON r.id = dr.requisito_id WHERE dr.documento_id = t.id AND r.ativo = 1) AS requisitos_codigos,
   (SELECT COUNT(*) FROM anexos a WHERE a.entidade = 'documento' AND a.entidade_id = t.id) AS qtd_anexos,
   (SELECT COUNT(*) FROM documento_historico h WHERE h.documento_id = t.id) AS qtd_versoes
   FROM documentos t`;
@@ -75,7 +95,7 @@ export default async function rotasDocumentos(app) {
     const d = buscar(req);
     // leitura de documento restrito/confidencial fica registrada (rastreabilidade LGPD)
     if (d.classificacao !== "interno") auditar(req, "documento.ler", { unidade: d.unidade_id ?? "todas", alvo: `#${d.id} ${d.titulo}`, detalhe: d.classificacao });
-    return formatar(d);
+    return { ...formatar(d), requisitos: requisitosDo(d.id) };
   });
 
   app.get(`${base}/:id/historico`, { preHandler: exigirUnidade }, async (req) => {
@@ -97,13 +117,18 @@ export default async function rotasDocumentos(app) {
     const unidade = destino(req);
     const cols = Object.keys(CAMPOS);
     const agora = Date.now();
-    const r = db.prepare(
-      `INSERT INTO documentos (unidade_id, ${cols.join(", ")}, criado_por, criado_em, atualizado_em)
-       VALUES (?, ${cols.map(() => "?").join(", ")}, ?, ?, ?)`
-    ).run(unidade, ...cols.map((c) => d[c]), req.usuario.id, agora, agora);
+    const reqs = lerRequisitos(req.body);
+    const r = transacao(() => {
+      const ins = db.prepare(
+        `INSERT INTO documentos (unidade_id, ${cols.join(", ")}, criado_por, criado_em, atualizado_em)
+         VALUES (?, ${cols.map(() => "?").join(", ")}, ?, ?, ?)`
+      ).run(unidade, ...cols.map((c) => d[c]), req.usuario.id, agora, agora);
+      gravarRequisitos(ins.lastInsertRowid, reqs);
+      return ins;
+    });
     auditar(req, "documento.criar", { unidade: unidade ?? "todas", alvo: `#${r.lastInsertRowid} ${d.titulo}`, detalhe: `v${d.versao} · ${d.status} · ${d.classificacao}` });
     reply.code(201);
-    return formatar(db.prepare("SELECT * FROM documentos WHERE id = ?").get(r.lastInsertRowid));
+    return { ...formatar(db.prepare("SELECT * FROM documentos WHERE id = ?").get(r.lastInsertRowid)), requisitos: requisitosDo(r.lastInsertRowid) };
   });
 
   app.put(`${base}/:id`, { preHandler: exigirUnidade }, async (req) => {
@@ -117,7 +142,9 @@ export default async function rotasDocumentos(app) {
       throw new ErroHttp(400, "Informe o motivo da alteração (o documento está vigente).");
     }
     const cols = Object.keys(CAMPOS);
+    const reqs = lerRequisitos(req.body);
     transacao(() => {
+      gravarRequisitos(atual.id, reqs);
       if (mudouConteudo) {
         // guarda a versão anterior antes de sobrescrever
         db.prepare(
@@ -132,7 +159,7 @@ export default async function rotasDocumentos(app) {
       unidade: unidade ?? "todas", alvo: `#${atual.id} ${d.titulo}`,
       detalhe: `v${atual.versao} → v${d.versao}; ${atual.status} → ${d.status}${motivo ? "; motivo: " + motivo : ""}`
     });
-    return formatar(db.prepare("SELECT * FROM documentos WHERE id = ?").get(atual.id));
+    return { ...formatar(db.prepare("SELECT * FROM documentos WHERE id = ?").get(atual.id)), requisitos: requisitosDo(atual.id) };
   });
 
   app.delete(`${base}/:id`, { preHandler: exigirUnidade }, async (req) => {

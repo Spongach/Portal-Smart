@@ -4,6 +4,9 @@ import { glpiConfigurado } from "../glpi.js";
 import { chamadosDaUnidade } from "./chamados.js";
 import { classificacoesVisiveis } from "../permissoes.js";
 import { exigirUnidade } from "../sessao.js";
+import { monitoresDaUnidade } from "../monitor.js";
+import { situacaoImpressoras } from "../impressoras.js";
+import { calcularConformidade } from "./conformidade.js";
 
 const dia = (offset = 0) => new Date(Date.now() + offset * 86400_000 - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 
@@ -70,6 +73,16 @@ export default async function rotasPainel(app) {
        WHERE p.unidade_id = ? AND t.coluna != 'concluido' AND t.prazo IS NOT NULL AND t.prazo < ?`
     ).all(u, hoje).forEach((t) => add("vencido", "Tarefa atrasada", `${t.projeto} — ${t.titulo}`, t.prazo, `#/projetos/${t.projeto_id}`));
 
+    // Disponibilidade: o que está fora do ar agora
+    const monitores = monitoresDaUnidade(u);
+    monitores.filter((m) => m.status === "offline").forEach((m) =>
+      add("vencido", "Fora do ar", `${m.nome} (${m.tipo === "tcp" ? `${m.alvo}:${m.porta}` : m.alvo})`, new Date(m.mudou_em || Date.now()).toISOString().slice(0, 10), m.origem === "link" ? "#/inicio" : "#/servidores"));
+
+    // Toner / suprimentos baixos
+    situacaoImpressoras(u).forEach((imp) => imp.suprimentos
+      .filter((s) => s.situacao === "baixo" || s.situacao === "acabando")
+      .forEach((s) => add(s.situacao === "acabando" ? "vencido" : "proximo", "Suprimento baixo", `${imp.nome} — ${s.descricao} (${s.percentual}%)`, hoje, "#/equipamentos/impressora")));
+
     alertas.sort((a, b) => (a.nivel === b.nivel ? a.data.localeCompare(b.data) : a.nivel === "vencido" ? -1 : 1));
 
     // Números
@@ -91,6 +104,18 @@ export default async function rotasPainel(app) {
       `SELECT substr(data, 1, 7) AS mes, COALESCE(SUM(valor), 0) AS total FROM servicos
        WHERE unidade_id = ? AND data >= ? GROUP BY substr(data, 1, 7) ORDER BY mes`
     ).all(u, dia(-185).slice(0, 7) + "-01");
+
+    // Gasto por fornecedor no ano
+    const ano = hoje.slice(0, 4);
+    const gastoFornecedores = db.prepare(
+      `SELECT COALESCE(f.nome, 'Sem fornecedor') AS fornecedor, SUM(s.valor) AS total, COUNT(*) AS n
+       FROM servicos s LEFT JOIN fornecedores f ON f.id = s.fornecedor_id
+       WHERE s.unidade_id = ? AND substr(s.data, 1, 4) = ? AND s.valor > 0
+       GROUP BY COALESCE(f.nome, 'Sem fornecedor') ORDER BY total DESC`
+    ).all(u, ano);
+
+    const conf = calcularConformidade(u, req.usuario);
+    const disponibilidade = { total: monitores.length, online: monitores.filter((m) => m.status === "online").length, offline: monitores.filter((m) => m.status === "offline").length };
 
     let chamados = null;
     if (glpiConfigurado()) {
@@ -115,6 +140,9 @@ export default async function rotasPainel(app) {
         contratosVigentes
       },
       gastos6m,
+      gastoFornecedores: { ano, itens: gastoFornecedores },
+      disponibilidade,
+      conformidade: { geral: conf.geral, resumo: conf.resumo },
       chamados
     };
   });

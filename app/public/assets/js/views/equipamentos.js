@@ -54,7 +54,8 @@
       { nome: "dados.colorida", rotulo: "Colorida", tipo: "select", opcoes: simNao, numerico: true },
       { nome: "dados.locada", rotulo: "Locada", tipo: "select", opcoes: simNao, numerico: true },
       { nome: "dados.suprimento", rotulo: "Toner / suprimento", max: 80 },
-      { nome: "dados.contador_paginas", rotulo: "Contador de páginas", tipo: "number", min: 0 }
+      { nome: "dados.contador_paginas", rotulo: "Contador de páginas", tipo: "number", min: 0, dica: "Preenchido sozinho pela leitura SNMP" },
+      { nome: "dados.snmp_comunidade", rotulo: "Comunidade SNMP", max: 60, placeholder: "public" }
     ]
   };
 
@@ -105,52 +106,179 @@
   async function excluir(item) {
     const aviso = item.origem === "glpi" ? " Ele veio do GLPI: se continuar no inventário, volta na próxima importação." : "";
     if (!(await UI.confirmar(`Excluir "${item.nome}"?${aviso}`, { textoOk: "Excluir", perigo: true }))) return;
-    try { await api.del(estado.ctx.rotaUnidade(`equipamentos/${item.id}`)); Util.toast("Equipamento excluído."); carregar(); }
+    try {
+      await api.del(estado.ctx.rotaUnidade(`equipamentos/${item.id}`)); Util.toast("Equipamento excluído.");
+      if (estado.idDetalhe) location.hash = `#/equipamentos/${item.categoria}`; else carregar();
+    }
     catch (e) { Util.toast(e.message, "erro"); }
   }
 
-  async function detalhes(item) {
+  // ======================= ficha completa do equipamento (tela própria) =======================
+  const abrir = (e) => { location.hash = `#/equipamentos/${e.categoria}/${e.id}`; };
+  const mb = (v) => (v == null ? "—" : v >= 1024 * 1024 ? `${(v / 1048576).toFixed(1)} TB` : v >= 1024 ? `${Math.round(v / 1024)} GB` : `${v} MB`);
+
+  function campoInfo(rotulo, valor) {
+    if (valor === null || valor === undefined || valor === "" || (Array.isArray(valor) && !valor.filter(Boolean).length)) return null;
+    return Util.el("div", { class: "info-item" }, Util.el("span", { text: rotulo }), valor instanceof Node || Array.isArray(valor) ? Util.el("div", {}, valor) : Util.el("strong", { text: String(valor) }));
+  }
+
+  function blocoFicha(titulo, icone, ...conteudo) {
+    const itens = conteudo.flat().filter(Boolean);
+    if (!itens.length) return null;
+    return Util.el("section", { class: "ficha-bloco" }, Util.el("h3", {}, Util.svg(icone), titulo), ...itens);
+  }
+
+  /** Hardware, sistema, rede, compra e softwares vindos do GLPI. */
+  function blocoGlpi(r, e) {
     const { ctx } = estado;
+    const caixa = Util.el("div", { class: "ficha-glpi" });
+    const desenharDetalhe = (res) => {
+      caixa.replaceChildren();
+      if (!res.disponivel) { caixa.append(Util.el("p", { class: "dica", text: res.motivo })); return; }
+      const d = res.detalhe;
+      const g = d.geral || {};
+      const discos = d.discos.map((k) => {
+        const usado = k.total_mb ? Math.round(((k.total_mb - (k.livre_mb || 0)) / k.total_mb) * 100) : null;
+        return Util.el("div", { class: "disco" },
+          Util.el("div", { class: "disco-topo" }, Util.el("strong", { text: k.ponto || k.nome }), Util.el("span", { text: `${mb(k.livre_mb)} livres de ${mb(k.total_mb)}` })),
+          (() => { const pct = UI.barraPct(usado); pct.classList.add("invertido"); return pct; })());
+      });
+      const softBusca = Util.el("input", { type: "search", class: "filtro-select", placeholder: "Filtrar softwares…" });
+      const softLista = Util.el("ul", { class: "lista-soft" }, d.softwares.map((sw) => Util.el("li", { dataset: { b: Util.normalizar(sw.nome) } }, Util.el("span", { text: sw.nome }), Util.el("small", { text: sw.versao }))));
+      softBusca.addEventListener("input", () => { const t = Util.normalizar(softBusca.value); softLista.querySelectorAll("li").forEach((li) => li.classList.toggle("oculto", !!t && !li.dataset.b.includes(t))); });
+      caixa.append(
+        Util.el("p", { class: "dica" }, `Inventariado pelo GLPI Agent${g.ultimo_inventario ? " em " + Util.dataHora(g.ultimo_inventario) : ""} · leitura no portal ${Util.tempoRelativo(res.em)}`, res.aviso ? ` · ${res.aviso}` : ""),
+        Util.el("div", { class: "ficha-grade" },
+          blocoFicha("Sistema", "monitor",
+            Util.el("div", { class: "info-grade" },
+              campoInfo("Sistema operacional", d.sistema ? [d.sistema.nome, d.sistema.versao].filter(Boolean).join(" ") : null),
+              campoInfo("Edição", d.sistema?.edicao), campoInfo("Arquitetura", d.sistema?.arquitetura),
+              campoInfo("Usuário logado", g.usuario_logado), campoInfo("Último boot", g.ultimo_boot ? Util.dataHora(g.ultimo_boot) : null),
+              campoInfo("UUID", g.uuid))),
+          blocoFicha("Processador e memória", "equipamento",
+            Util.el("div", { class: "info-grade" },
+              ...d.processadores.map((c) => campoInfo("Processador", [c.nome, [c.nucleos ? `${c.nucleos} núcleos` : "", c.threads ? `${c.threads} threads` : "", c.frequencia_mhz ? `${(c.frequencia_mhz / 1000).toFixed(1)} GHz` : ""].filter(Boolean).join(" · ")].filter(Boolean).join(" — "))),
+              campoInfo("Memória total", d.memoria.total_mb ? mb(d.memoria.total_mb) : null),
+              campoInfo("Módulos", d.memoria.modulos.length ? d.memoria.modulos.map((m) => `${mb(m.tamanho_mb)} ${m.nome}`).join(" + ") : null),
+              ...d.video.map((v) => campoInfo("Vídeo", v)))),
+          blocoFicha("Armazenamento", "servidor",
+            d.armazenamento.length ? Util.el("div", { class: "info-grade" }, d.armazenamento.map((a) => campoInfo("Disco físico", `${a.nome} · ${mb(a.capacidade_mb)}`))) : null,
+            discos),
+          blocoFicha("Rede", "globo",
+            d.rede.length ? Util.el("ul", { class: "lista-simples" }, d.rede.map((p) => Util.el("li", {}, Util.el("strong", { text: p.nome || "Interface" }),
+              p.mac ? Util.el("span", { class: "mono", text: `  ${p.mac}` }) : null, p.ips.length ? Util.el("small", { class: "sub-celula mono", text: p.ips.join(", ") }) : null))) : null),
+          blocoFicha("Compra e garantia (GLPI)", "dinheiro",
+            d.compra ? Util.el("div", { class: "info-grade" },
+              campoInfo("Data de compra", d.compra.data ? Util.data(d.compra.data) : null),
+              campoInfo("Garantia até", d.compra.garantia_ate ? UI.seloData(d.compra.garantia_ate) : null),
+              campoInfo("Valor", d.compra.valor ? Util.moeda(d.compra.valor) : null),
+              campoInfo("Fornecedor", d.compra.fornecedor), campoInfo("Nota fiscal", d.compra.nota_fiscal)) : null)
+        ),
+        d.softwares.length ? Util.el("details", { class: "ficha-bloco softwares" },
+          Util.el("summary", {}, Util.svg("arquivo"), `Softwares instalados (${d.softwares.length})`),
+          softBusca, softLista) : null
+      );
+    };
+    const carregarGlpi = async (atualizar) => {
+      caixa.replaceChildren(UI.carregando());
+      try { desenharDetalhe(await api.get(ctx.rotaUnidade(`equipamentos/${e.id}/glpi-detalhe${atualizar ? "?atualizar=1" : ""}`))); }
+      catch (ex) { caixa.replaceChildren(UI.erro(ex.message, () => carregarGlpi(true))); }
+    };
+    // primeira abertura: se ainda não há leitura guardada, busca no GLPI
+    api.get(ctx.rotaUnidade(`equipamentos/${e.id}/glpi-detalhe`)).then((res) => {
+      if (res.disponivel || !ctx.podeEscrever || /não configurada|não veio/.test(res.motivo || "")) desenharDetalhe(res);
+      else carregarGlpi(true);
+    }).catch((ex) => caixa.replaceChildren(UI.erro(ex.message)));
+    estado.atualizarGlpi = () => carregarGlpi(true);
+    return caixa;
+  }
+
+  function barrasSuprimentos(sup) {
+    if (!sup?.length) return null;
+    return Util.el("div", { class: "suprimentos" }, sup.map((s) => {
+      const b = Util.el("span", { class: `sup-barra ${s.situacao}` });
+      b.style.width = (s.percentual ?? (s.situacao === "ok" ? 100 : 0)) + "%";
+      return Util.el("div", { class: "sup-linha", title: s.descricao },
+        Util.el("span", { class: "sup-nome", text: s.descricao }),
+        Util.el("span", { class: "sup-trilho" }, b),
+        Util.el("span", { class: "sup-valor", text: s.percentual != null ? `${s.percentual}%` : s.situacao === "residuo" ? "—" : "ok" }));
+    }));
+  }
+
+  function blocoImpressao(imp, e) {
+    const { ctx } = estado;
+    const sit = imp?.situacao;
+    const max = Math.max(...(imp?.meses || []).map((m) => m.paginas), 1);
+    return blocoFicha("Toner e contador (SNMP)", "importar",
+      !e.ip ? Util.el("p", { class: "dica", text: "Cadastre o IP da impressora para ler toner e contador automaticamente." }) : null,
+      sit?.erro && (!sit.lidoEm || sit.tentativaEm > sit.lidoEm) ? Util.el("p", { class: "faixa-aviso", text: `Última tentativa ${Util.tempoRelativo(sit.tentativaEm)}: ${sit.erro}` }) : null,
+      sit?.lidoEm ? Util.el("div", { class: "info-grade" },
+        campoInfo("Contador total", sit.contador != null ? sit.contador.toLocaleString("pt-BR") + " páginas" : null),
+        campoInfo("Últimos 30 dias", sit.paginas30d != null ? sit.paginas30d.toLocaleString("pt-BR") + " páginas" : "aguardando mais leituras"),
+        campoInfo("Lido", Util.tempoRelativo(sit.lidoEm))) : null,
+      barrasSuprimentos(sit?.suprimentos),
+      imp?.meses?.length ? Util.el("div", {}, Util.el("h4", { class: "sub-card", text: "Páginas por mês" }),
+        Util.el("ul", { class: "barras-h" }, imp.meses.map((m) => {
+          const b = Util.el("span", { class: "barra-h" }); b.style.width = Math.max(2, Math.round((m.paginas / max) * 100)) + "%";
+          return Util.el("li", {}, Util.el("span", { class: "barra-h-rotulo", text: `${m.mes.slice(5)}/${m.mes.slice(0, 4)}` }), Util.el("span", { class: "barra-h-trilho" }, b), Util.el("span", { class: "barra-h-valor", text: m.paginas.toLocaleString("pt-BR") }));
+        }))) : null,
+      ctx.podeEscrever && e.ip ? Util.el("button", { type: "button", class: "botao-sec compacto", onclick: async () => {
+        Util.toast("Lendo a impressora…");
+        try { const r = await api.post(ctx.rotaUnidade(`equipamentos/${e.id}/ler-snmp`)); Util.toast(r.ok ? "Leitura concluída." : r.erro, r.ok ? null : "erro"); renderDetalhe(); }
+        catch (ex) { Util.toast(ex.message, "erro"); }
+      } }, Util.svg("atualizar"), "Ler agora") : null,
+      Util.el("p", { class: "dica", text: "Leitura automática a cada 30 min pela Printer-MIB (SNMP). Comunidade padrão \"public\"; dá pra trocar no cadastro." })
+    );
+  }
+
+  async function renderDetalhe() {
+    const { ctx, corpo, cabecalho, idDetalhe } = estado;
     let e;
-    try { e = await api.get(ctx.rotaUnidade(`equipamentos/${item.id}`)); } catch (ex) { Util.toast(ex.message, "erro"); return; }
-    const campo = (rotulo, valor) => (valor === null || valor === undefined || valor === "" ? null :
-      Util.el("div", { class: "info-item" }, Util.el("span", { text: rotulo }), valor instanceof Node ? valor : Util.el("strong", { text: String(valor) })));
+    try { e = await api.get(ctx.rotaUnidade(`equipamentos/${idDetalhe}`)); }
+    catch (ex) { if (ex.status === 404) { location.hash = `#/equipamentos/${estado.categoria}`; return; } corpo.replaceChildren(UI.erro(ex.message)); return; }
+    const glpiLink = Util.urlSegura(e.glpi_link);
+    cabecalho.replaceChildren(
+      Util.el("a", { href: `#/equipamentos/${e.categoria}`, class: "voltar" }, Util.svg("voltar"), rot(CATEGORIAS, e.categoria)),
+      Util.el("div", { class: "projeto-cabecalho" },
+        Util.el("div", {},
+          Util.el("h2", { text: e.nome }),
+          Util.el("div", { class: "meta-linha" },
+            UI.selo(rot(STATUS, e.status), COR_STATUS[e.status]),
+            e.origem === "glpi" ? UI.selo("Inventário GLPI", "azul") : UI.selo("Cadastro manual"),
+            [e.fabricante, e.modelo].filter(Boolean).length ? UI.selo([e.fabricante, e.modelo].filter(Boolean).join(" ")) : null,
+            e.patrimonio ? UI.selo("Pat. " + e.patrimonio) : null)),
+        Util.el("div", { class: "acoes-linha" },
+          glpiLink ? Util.el("a", { class: "botao-sec", href: glpiLink, target: "_blank", rel: "noopener noreferrer" }, Util.svg("externo"), "Abrir no GLPI") : null,
+          ctx.podeEscrever && e.glpi_itemtype === "Computer" ? Util.el("button", { type: "button", class: "botao-sec", onclick: () => estado.atualizarGlpi && estado.atualizarGlpi() }, Util.svg("atualizar"), "Atualizar do GLPI") : null,
+          ctx.podeEscrever ? Util.el("button", { type: "button", class: "botao-sec", onclick: () => editar(e) }, Util.svg("editar"), "Editar") : null,
+          ctx.podeEscrever ? Util.el("button", { type: "button", class: "botao-sec perigo-texto", onclick: () => excluir(e) }, "Excluir") : null))
+    );
     const especificos = CAMPOS_CAT[e.categoria].map((c) => {
       const k = c.nome.split(".")[1];
       let v = e.dados[k];
       if (c.tipo === "date") v = v ? UI.seloData(v, "", 30) : null;
       else if (c.opcoes && v !== undefined && v !== null && v !== "") v = rot(c.opcoes, String(v));
-      return campo(c.rotulo, v);
+      else if (k === "contador_paginas" && v) v = Number(v).toLocaleString("pt-BR");
+      return campoInfo(c.rotulo, v);
     });
-    const glpiLink = Util.urlSegura(e.glpi_link);
-    UI.modal({
-      titulo: e.nome,
-      largo: true,
-      conteudo: [
-        Util.el("div", { class: "meta-linha topo-detalhe" },
-          UI.selo(rot(STATUS, e.status), COR_STATUS[e.status]),
-          e.origem === "glpi" ? UI.selo("Inventário GLPI", "azul") : UI.selo("Cadastro manual"),
-          glpiLink ? Util.el("a", { class: "chip", href: glpiLink, target: "_blank", rel: "noopener noreferrer" }, Util.svg("externo"), "Abrir no GLPI") : null
-        ),
-        Util.el("div", { class: "info-grade" },
-          campo("Patrimônio", e.patrimonio), campo("Nº de série", e.numero_serie), campo("Fabricante", e.fabricante), campo("Modelo", e.modelo),
-          campo("Setor", e.setor), campo("Responsável", e.responsavel), campo("IP", e.ip),
-          campo("Aquisição", e.data_aquisicao ? Util.data(e.data_aquisicao) : null), campo("Garantia", e.garantia_ate ? UI.seloData(e.garantia_ate, "até ") : null),
-          campo("Fornecedor", e.fornecedor_nome), ...especificos
-        ),
-        e.observacao ? Util.el("p", { class: "obs", text: e.observacao }) : null,
-        e.glpi ? Util.el("p", { class: "dica", text: `Sincronizado com o GLPI em ${Util.dataHora(e.glpi_sincronizado_em)}. Nome, série, fabricante e modelo vêm do GLPI; os demais campos são do portal.` }) : null,
-        Util.el("h3", { class: "secao-form", text: `Serviços realizados (${e.servicos.length})` }),
+    corpo.replaceChildren(...[
+      Util.el("div", { class: "ficha-grade" },
+        blocoFicha("Cadastro", "arquivo", Util.el("div", { class: "info-grade" },
+          campoInfo("Nº de série", e.numero_serie), campoInfo("Setor", e.setor), campoInfo("Responsável", e.responsavel),
+          campoInfo("IP", e.ip ? Util.el("span", { class: "mono", text: e.ip }) : null),
+          campoInfo("Aquisição", e.data_aquisicao ? Util.data(e.data_aquisicao) : null), campoInfo("Garantia", e.garantia_ate ? UI.seloData(e.garantia_ate, "até ") : null),
+          campoInfo("Fornecedor / assistência", e.fornecedor_nome)),
+          e.observacao ? Util.el("p", { class: "obs", text: e.observacao }) : null),
+        blocoFicha({ computador: "Dados do computador", medico: "Dados do equipamento médico", nobreak: "Dados do nobreak", impressora: "Dados da impressora" }[e.categoria], "equipamento", Util.el("div", { class: "info-grade" }, especificos.filter(Boolean).length ? especificos : Util.el("p", { class: "dica", text: "Sem dados específicos cadastrados." })))
+      ),
+      e.categoria === "impressora" ? blocoImpressao(e.impressao, e) : null,
+      e.glpi_itemtype === "Computer" ? Util.el("section", {}, Util.el("h3", { class: "titulo-ficha", text: "Hardware, sistema e softwares (GLPI)" }), blocoGlpi(null, e)) : null,
+      blocoFicha(`Serviços realizados (${e.servicos.length})`, "chamado",
         e.servicos.length ? Util.el("ul", { class: "lista-simples" }, e.servicos.map((s) => Util.el("li", {},
           Util.el("strong", { text: Util.data(s.data) }), ` · ${s.descricao}`, s.fornecedor_nome ? ` · ${s.fornecedor_nome}` : "", s.valor ? ` · ${Util.moeda(s.valor)}` : ""
-        ))) : Util.el("p", { class: "dica", text: "Nenhum serviço vinculado. Registre em Fornecedores → Serviços realizados." }),
-        UI.anexos({ ctx, entidade: "equipamento", id: e.id, podeEditar: ctx.podeEscrever, aoMudar: carregar })
-      ],
-      acoes: [
-        ...(ctx.podeEscrever ? [{ texto: "Excluir", classe: "botao-sec perigo-texto", aoClicar: (ev, f) => { f(); excluir(e); } }, { texto: "Editar", aoClicar: (ev, f) => { f(); editar(e); } }] : []),
-        { texto: "Fechar", primaria: true, aoClicar: (ev, f) => f() }
-      ]
-    });
+        ))) : Util.el("p", { class: "dica", text: "Nenhum serviço vinculado. Registre em Fornecedores → Serviços realizados." })),
+      UI.anexos({ ctx, entidade: "equipamento", id: e.id, podeEditar: ctx.podeEscrever })
+    ].filter(Boolean));
   }
 
   async function importar() {
@@ -195,7 +323,8 @@
       ["IP", (e) => (e.ip ? Util.el("span", { class: "mono", text: e.ip }) : "—")],
       ["Tipo", (e) => [rot([["laser", "Laser"], ["jato", "Jato"], ["termica", "Térmica"], ["matricial", "Matricial"], ["outro", "Outro"]], e.dados.tecnologia || "laser"),
         e.dados.multifuncional ? UI.selo("Multi") : null, e.dados.colorida ? UI.selo("Cor") : null, e.dados.locada ? UI.selo("Locada", "azul") : null]],
-      ["Suprimento", (e) => e.dados.suprimento || "—"]
+      ["Toner", (e) => { const sit = estado.impressoras?.[e.id]; return sit?.suprimentos?.length ? barrasSuprimentos(sit.suprimentos.filter((x) => x.situacao !== "residuo").slice(0, 4)) : (sit?.erro ? UI.selo("sem leitura", "amarelo") : e.dados.suprimento || "—"); }],
+      ["Páginas", (e) => { const sit = estado.impressoras?.[e.id]; return sit?.contador != null ? [sit.contador.toLocaleString("pt-BR"), sit.paginas30d != null ? Util.el("small", { class: "sub-celula", text: `${sit.paginas30d.toLocaleString("pt-BR")} em 30 dias` }) : null] : "—"; }]
     ]
   };
 
@@ -221,7 +350,7 @@
     corpo.append(Util.el("div", { class: "tabela-caixa" }, Util.el("table", { class: "tabela clicavel" },
       Util.el("thead", {}, Util.el("tr", {}, ["Equipamento", ...cols.map((c) => c[0]), "Status", ""].map((h) => Util.el("th", { text: h })))),
       Util.el("tbody", {}, r.itens.map((e) => {
-        const tr = Util.el("tr", { class: e.status === "baixado" ? "inativo" : "", onclick: (ev) => { if (!ev.target.closest("button,a")) detalhes(e); } },
+        const tr = Util.el("tr", { class: e.status === "baixado" ? "inativo" : "", onclick: (ev) => { if (!ev.target.closest("button,a")) abrir(e); } },
           Util.el("td", {},
             Util.el("strong", { text: e.nome }),
             Util.el("small", { class: "sub-celula" },
@@ -233,7 +362,7 @@
           cols.map(([, fn]) => Util.el("td", {}, fn(e))),
           Util.el("td", {}, UI.selo(rot(STATUS, e.status), COR_STATUS[e.status])),
           Util.el("td", { class: "col-acoes" }, Util.el("div", { class: "acoes-linha" },
-            UI.botaoIcone("olho", "Detalhes", () => detalhes(e)),
+            UI.botaoIcone("olho", "Abrir ficha", () => abrir(e)),
             ctx.podeEscrever ? UI.botaoIcone("editar", "Editar", () => editar(e)) : null
           ))
         );
@@ -252,6 +381,10 @@
 
   async function carregar() {
     try {
+      if (estado.idDetalhe) { renderDetalhe(); return; }
+      if (estado.categoria === "impressora") {
+        try { estado.impressoras = Object.fromEntries((await api.get(estado.ctx.rotaUnidade("impressoras/situacao"))).map((i) => [i.id, i])); } catch (e) { estado.impressoras = {}; }
+      }
       desenhar(await api.get(estado.ctx.rotaUnidade(`equipamentos?categoria=${estado.categoria}`)));
     } catch (e) { estado.corpo.replaceChildren(UI.erro(e.message, carregar)); }
   }
@@ -259,7 +392,7 @@
   window.Smart.views.equipamentos = {
     render(alvo, ctx, params) {
       const categoria = CATEGORIAS.some((c) => c[0] === params[0]) ? params[0] : "computador";
-      estado = { ctx, categoria, cabecalho: Util.el("div", {}), corpo: Util.el("div", {}, UI.carregando()) };
+      estado = { ctx, categoria, idDetalhe: params[1] ? Number(params[1]) : null, cabecalho: Util.el("div", {}), corpo: Util.el("div", {}, UI.carregando()) };
       alvo.append(estado.cabecalho, estado.corpo);
       carregar();
     },

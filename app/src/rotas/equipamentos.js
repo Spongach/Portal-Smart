@@ -6,8 +6,23 @@ import { db, transacao } from "../db.js";
 import { auditar } from "../auditoria.js";
 import { validar, idNumerico, conferirPeriodo } from "../validacao.js";
 import { glpiConfigurado, comSessao, buscarTodos, linkItem } from "../glpi.js";
-import { ErroHttp, exigirUnidade, exigirEscrita } from "../sessao.js";
+import { ErroHttp, exigirUnidade, exigirEscrita, limitarPorIp } from "../sessao.js";
 import { removerAnexosDe } from "./anexos.js";
+import { buscarDetalheComputador, resumoParaCampos } from "../glpi-detalhe.js";
+import { registrarLeitura, situacaoImpressoras } from "../impressoras.js";
+
+/** Agrupa a versão do sistema operacional para o resumo do parque. */
+export function familiaSO(so) {
+  const t = String(so || "").toLowerCase();
+  if (!t) return "Não informado";
+  if (t.includes("server")) return "Windows Server";
+  const w = /windows\s*(11|10|8\.1|8|7|xp)/.exec(t);
+  if (w) return "Windows " + w[1];
+  if (t.includes("windows")) return "Windows (outro)";
+  if (/ubuntu|debian|linux|zorin|mint|fedora|centos|rocky/.test(t)) return "Linux";
+  if (/mac ?os|os x/.test(t)) return "macOS";
+  return "Outro";
+}
 
 export const CATEGORIAS = ["computador", "medico", "nobreak", "impressora"];
 
@@ -68,7 +83,8 @@ export const CAMPOS_CATEGORIA = {
     conexao: { tipo: "enum", valores: ["rede", "usb", "wifi"], padrao: "rede", rotulo: "Conexão" },
     suprimento: { tipo: "texto", max: 80, rotulo: "Toner / suprimento" },
     contador_paginas: { tipo: "inteiro", min: 0, max: 2000000000, rotulo: "Contador de páginas" },
-    locada: { tipo: "bool", padrao: 0, rotulo: "Locada" }
+    locada: { tipo: "bool", padrao: 0, rotulo: "Locada" },
+    snmp_comunidade: { tipo: "texto", max: 60, rotulo: "Comunidade SNMP" }
   }
 };
 
@@ -90,6 +106,7 @@ function formatar(row) {
     ...row,
     dados,
     glpi_dados: undefined,
+    glpi_detalhe: undefined,
     glpi_link: row.glpi_id ? linkItem(row.glpi_itemtype, row.glpi_id) : null
   };
 }
@@ -236,7 +253,15 @@ export default async function rotasEquipamentos(app) {
     ).all(e.id);
     let glpi = null;
     try { glpi = e.glpi_dados ? JSON.parse(e.glpi_dados) : null; } catch { /* ignora */ }
-    return { ...formatar(db.prepare(`${SELECT} WHERE t.id = ?`).get(e.id)), glpi, servicos };
+    let impressao = null;
+    if (e.categoria === "impressora") {
+      const meses = db.prepare(
+        `SELECT strftime('%Y-%m', quando / 1000, 'unixepoch', 'localtime') AS mes, MIN(contador) AS inicio, MAX(contador) AS fim, COUNT(*) AS n
+         FROM impressora_leituras WHERE equipamento_id = ? AND contador IS NOT NULL GROUP BY mes ORDER BY mes DESC LIMIT 12`
+      ).all(e.id).filter((m) => m.n > 1).map((m) => ({ mes: m.mes, paginas: m.fim - m.inicio }));
+      impressao = { situacao: situacaoImpressoras(e.unidade_id).find((x) => x.id === e.id) || null, meses };
+    }
+    return { ...formatar(db.prepare(`${SELECT} WHERE t.id = ?`).get(e.id)), glpi, servicos, impressao };
   });
 
   app.put(`${base}/:id`, { preHandler: exigirUnidade }, async (req) => {
@@ -258,6 +283,70 @@ export default async function rotasEquipamentos(app) {
     auditar(req, "equipamento.excluir", { unidade: req.unidadeId, alvo: `#${atual.id} ${atual.nome}` });
     return { ok: true };
   });
+
+
+  // ---------- resumo do parque de computadores ----------
+  app.get(`${base}/resumo-parque`, { preHandler: exigirUnidade }, async (req) => {
+    const pcs = db.prepare("SELECT data_aquisicao, dados FROM equipamentos WHERE unidade_id = ? AND categoria = 'computador' AND status != 'baixado'").all(req.unidadeId);
+    const hoje = Date.now();
+    const idade = { "Até 3 anos": 0, "3 a 5 anos": 0, "Mais de 5 anos": 0, "Sem data de compra": 0 };
+    const so = {};
+    for (const pc of pcs) {
+      let d = {};
+      try { d = JSON.parse(pc.dados || "{}"); } catch { /* ignora */ }
+      if (!pc.data_aquisicao) idade["Sem data de compra"]++;
+      else {
+        const anos = (hoje - Date.parse(pc.data_aquisicao)) / (365.25 * 86400_000);
+        idade[anos < 3 ? "Até 3 anos" : anos <= 5 ? "3 a 5 anos" : "Mais de 5 anos"]++;
+      }
+      const f = familiaSO(d.sistema_operacional);
+      so[f] = (so[f] || 0) + 1;
+    }
+    return {
+      total: pcs.length,
+      idade: Object.entries(idade).map(([faixa, n]) => ({ faixa, n })),
+      sistemas: Object.entries(so).map(([nome, n]) => ({ nome, n })).sort((a, b) => b.n - a.n)
+    };
+  });
+
+  // ---------- ficha completa do computador vinda do GLPI ----------
+  app.get(`${base}/:id/glpi-detalhe`, { preHandler: exigirUnidade }, async (req) => {
+    const e = buscar(req);
+    if (e.glpi_itemtype !== "Computer" || !e.glpi_id) return { disponivel: false, motivo: "Este equipamento não veio do inventário do GLPI." };
+    const atualizar = req.query?.atualizar === "1";
+    if (!atualizar && e.glpi_detalhe) return { disponivel: true, detalhe: JSON.parse(e.glpi_detalhe), em: e.glpi_detalhe_em };
+    if (!glpiConfigurado()) return { disponivel: false, motivo: "Integração com o GLPI não configurada." };
+    if (atualizar) exigirEscrita(req);
+    let detalhe;
+    try {
+      detalhe = await buscarDetalheComputador(e.glpi_id);
+    } catch (ex) {
+      req.log.warn({ err: ex.message }, "falha ao buscar detalhe no GLPI");
+      if (e.glpi_detalhe) return { disponivel: true, detalhe: JSON.parse(e.glpi_detalhe), em: e.glpi_detalhe_em, aviso: "GLPI indisponível agora — mostrando a última leitura." };
+      throw new ErroHttp(502, "Não foi possível consultar o GLPI: " + ex.message);
+    }
+    // preenche só o que estiver vazio no portal
+    const dados = JSON.parse(e.dados || "{}");
+    for (const [k, v] of Object.entries(resumoParaCampos(detalhe))) if (!dados[k]) dados[k] = v;
+    const agora = Date.now();
+    db.prepare(
+      `UPDATE equipamentos SET glpi_detalhe = ?, glpi_detalhe_em = ?, dados = ?,
+         data_aquisicao = COALESCE(data_aquisicao, ?), garantia_ate = COALESCE(garantia_ate, ?) WHERE id = ?`
+    ).run(JSON.stringify(detalhe), agora, JSON.stringify(dados), detalhe.compra?.data || null, detalhe.compra?.garantia_ate || null, e.id);
+    return { disponivel: true, detalhe, em: agora };
+  });
+
+  // ---------- impressoras: toner e contador via SNMP ----------
+  app.post(`${base}/:id/ler-snmp`, { preHandler: exigirUnidade }, async (req) => {
+    exigirEscrita(req);
+    limitarPorIp(req, "snmp", 30, 60_000);
+    const e = buscar(req);
+    if (e.categoria !== "impressora") throw new ErroHttp(400, "Leitura SNMP é só para impressoras.");
+    if (!e.ip) throw new ErroHttp(400, "Cadastre o IP da impressora para ler toner e contador.");
+    return registrarLeitura(e);
+  });
+
+  app.get("/api/u/:unidade/impressoras/situacao", { preHandler: exigirUnidade }, async (req) => situacaoImpressoras(req.unidadeId));
 
   app.post(`${base}/importar-glpi`, { preHandler: exigirUnidade }, async (req) => {
     exigirEscrita(req);

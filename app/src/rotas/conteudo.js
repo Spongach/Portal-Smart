@@ -1,10 +1,24 @@
 // Cadastros por unidade: links, servidores, fornecedores, contratos e serviços realizados.
 // Um mesmo "motor" de CRUD atende todos; cada recurso define campos, referências e regras extras.
-import { db } from "../db.js";
+import { db, transacao } from "../db.js";
 import { auditar } from "../auditoria.js";
 import { validar, idNumerico, conferirPeriodo } from "../validacao.js";
 import { ErroHttp, exigirUnidade, exigirEscrita } from "../sessao.js";
 import { removerAnexosDe, limparAnexosOrfaos } from "./anexos.js";
+import { sincronizarMonitor, removerMonitor } from "../monitor.js";
+
+// Status do monitor de disponibilidade junto com o item (JSON montado pelo SQLite)
+const colunaMonitor = (origem) => `(SELECT json_object('id', m.id, 'status', m.status, 'tipo', m.tipo, 'porta', m.porta, 'latencia', m.latencia_ms,
+  'erro', m.ultimo_erro, 'checagem', m.ultima_checagem, 'mudou', m.mudou_em,
+  'disponibilidade', (SELECT ROUND(AVG(c.ok) * 100, 1) FROM monitor_checagens c WHERE c.monitor_id = m.id AND c.quando > (CAST(strftime('%s','now') AS INTEGER) - 86400) * 1000))
+  FROM monitores m WHERE m.origem = '${origem}' AND m.origem_id = t.id) AS monitor`;
+
+function cfgMonitor(body) {
+  const tipo = ["ping", "tcp", "http"].includes(body?.monitor_tipo) ? body.monitor_tipo : "ping";
+  const porta = Number(body?.monitor_porta) || null;
+  if (porta !== null && (!Number.isInteger(porta) || porta < 1 || porta > 65535)) throw new ErroHttp(400, "Porta de monitoramento inválida.");
+  return { monitorar: body?.monitorar === true || body?.monitorar === 1 || body?.monitorar === "1", tipo, porta };
+}
 
 const TIPOS_EQUIPAMENTO = ["servidor", "vm", "firewall", "switch", "roteador", "access-point", "nobreak", "impressora", "camera", "dvr-nvr", "storage", "outro"];
 const qtdAnexos = (entidade) => `(SELECT COUNT(*) FROM anexos a WHERE a.entidade = '${entidade}' AND a.entidade_id = t.id) AS qtd_anexos`;
@@ -16,6 +30,9 @@ export const RECURSOS = [
     singular: "link",
     permiteGlobal: true,
     ordem: "t.categoria COLLATE NOCASE, t.ordem, t.nome COLLATE NOCASE",
+    select: `t.*, ${colunaMonitor("link")}`,
+    aposSalvar: (req, item) => sincronizarMonitor("link", item, cfgMonitor(req.body)),
+    aoExcluir: (item) => removerMonitor("link", item.id),
     campos: {
       nome: { tipo: "texto", obrig: true, max: 80, rotulo: "Nome" },
       url: { tipo: "url", obrig: true, rotulo: "Endereço" },
@@ -29,6 +46,9 @@ export const RECURSOS = [
     tabela: "servidores",
     singular: "servidor",
     ordem: "t.tipo, t.nome COLLATE NOCASE",
+    select: `t.*, ${colunaMonitor("servidor")}`,
+    aposSalvar: (req, item) => sincronizarMonitor("servidor", item, cfgMonitor(req.body)),
+    aoExcluir: (item) => removerMonitor("servidor", item.id),
     campos: {
       nome: { tipo: "texto", obrig: true, max: 80, rotulo: "Nome" },
       tipo: { tipo: "enum", valores: TIPOS_EQUIPAMENTO, padrao: "servidor", rotulo: "Tipo" },
@@ -140,7 +160,11 @@ function registrar(app, r) {
   const select = `SELECT ${r.select || "t.*"} FROM ${r.tabela} t ${r.juncao || ""}`;
   const alvo = (d) => (r.rotuloAlvo ? r.rotuloAlvo(d) : d.nome);
 
-  const formatar = (row) => ({ ...row, global: row.unidade_id === null });
+  const formatar = (row) => {
+    const f = { ...row, global: row.unidade_id === null };
+    if ("monitor" in f) { try { f.monitor = f.monitor ? JSON.parse(f.monitor) : null; } catch { f.monitor = null; } }
+    return f;
+  };
   const porId = (id) => formatar(db.prepare(`${select} WHERE t.id = ?`).get(id));
 
   function buscar(req) {
@@ -188,7 +212,11 @@ function registrar(app, r) {
     const agora = Date.now();
     const sql = `INSERT INTO ${r.tabela} (unidade_id, ${colunas.join(", ")}, criado_por, criado_em, atualizado_em)
                  VALUES (?, ${colunas.map(() => "?").join(", ")}, ?, ?, ?)`;
-    const res = db.prepare(sql).run(unidade, ...colunas.map((c) => dados[c]), req.usuario.id, agora, agora);
+    const res = transacao(() => {
+      const r2 = db.prepare(sql).run(unidade, ...colunas.map((c) => dados[c]), req.usuario.id, agora, agora);
+      r.aposSalvar?.(req, db.prepare(`SELECT * FROM ${r.tabela} WHERE id = ?`).get(r2.lastInsertRowid));
+      return r2;
+    });
     auditar(req, `${r.singular}.criar`, { unidade: unidade ?? "todas", alvo: `#${res.lastInsertRowid} ${alvo(dados)}` });
     reply.code(201);
     return porId(res.lastInsertRowid);
@@ -202,8 +230,11 @@ function registrar(app, r) {
     let unidade = atual.unidade_id;
     if (r.permiteGlobal && req.body && "global" in req.body) unidade = destinoUnidade(req);
     conferirRefs(req, dados, unidade);
-    db.prepare(`UPDATE ${r.tabela} SET unidade_id = ?, ${colunas.map((c) => `${c} = ?`).join(", ")}, atualizado_em = ? WHERE id = ?`)
-      .run(unidade, ...colunas.map((c) => dados[c]), Date.now(), atual.id);
+    transacao(() => {
+      db.prepare(`UPDATE ${r.tabela} SET unidade_id = ?, ${colunas.map((c) => `${c} = ?`).join(", ")}, atualizado_em = ? WHERE id = ?`)
+        .run(unidade, ...colunas.map((c) => dados[c]), Date.now(), atual.id);
+      r.aposSalvar?.(req, db.prepare(`SELECT * FROM ${r.tabela} WHERE id = ?`).get(atual.id));
+    });
     auditar(req, `${r.singular}.editar`, { unidade: unidade ?? "todas", alvo: `#${atual.id} ${alvo(dados)}` });
     return porId(atual.id);
   });
@@ -213,6 +244,7 @@ function registrar(app, r) {
     const atual = buscar(req);
     db.prepare(`DELETE FROM ${r.tabela} WHERE id = ?`).run(atual.id);
     if (r.anexos) removerAnexosDe(r.anexos, atual.id);
+    r.aoExcluir?.(atual);
     r.aposExcluir?.();
     auditar(req, `${r.singular}.excluir`, { unidade: atual.unidade_id ?? "todas", alvo: `#${atual.id} ${alvo(atual)}` });
     return { ok: true };

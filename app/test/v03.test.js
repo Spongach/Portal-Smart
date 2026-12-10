@@ -240,7 +240,7 @@ test("documentação controlada: classificação, histórico de versões e motiv
 
   const tec = await criarUsuarioEEntrar(admin, "tec.doc", "tecnico", ["cra-centro"]);
   const leit = await criarUsuarioEEntrar(admin, "leitura.doc", "leitura", ["cra-centro"]);
-  const titulos = async (api) => (await api("GET", `${U}/documentos`)).json.map((d) => d.titulo).sort();
+  const titulos = async (api) => (await api("GET", `${U}/documentos`)).json.filter((d) => d.categoria !== "norma").map((d) => d.titulo).sort();
   assert.deepEqual(await titulos(tec), ["Política de Backup", "Topologia de rede"]);
   assert.deepEqual(await titulos(leit), ["Política de Backup"]);
   assert.equal((await tec("POST", `${U}/documentos`, { titulo: "x", categoria: "outro", classificacao: "confidencial" })).status, 403);

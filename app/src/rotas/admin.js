@@ -4,6 +4,7 @@ import { auditar } from "../auditoria.js";
 import { validar, idNumerico } from "../validacao.js";
 import { hashSenha, gerarSenhaTemporaria } from "../seguranca.js";
 import { ErroHttp, exigirAdmin, encerrarSessoesDoUsuario } from "../sessao.js";
+import { limparCacheChamados } from "./chamados.js";
 
 const CAMPOS_USUARIO = {
   nome: { tipo: "texto", obrig: true, max: 100, rotulo: "Nome" },
@@ -158,6 +159,7 @@ export default async function rotasAdmin(app) {
     const d = validar(req.body, CAMPOS_UNIDADE);
     db.prepare("UPDATE unidades SET nome = ?, sigla = ?, cidade = ?, glpi_entidade_id = ?, ordem = ?, ativa = ? WHERE id = ?")
       .run(d.nome, d.sigla.toUpperCase(), d.cidade, d.glpi_entidade_id, d.ordem, d.ativa, un.id);
+    if (un.glpi_entidade_id !== d.glpi_entidade_id) limparCacheChamados(un.id);
     auditar(req, "unidade.editar", { unidade: un.id, alvo: d.nome });
     return db.prepare("SELECT * FROM unidades WHERE id = ?").get(un.id);
   });

@@ -88,6 +88,14 @@
       if (d === null) return null;
       return d < 0 ? "vencido" : d <= janela ? "proximo" : "ok";
     },
+    tempoRelativo(ms) {
+      if (!ms) return "";
+      const s = Math.round((Date.now() - ms) / 1000);
+      if (s < 60) return "agora";
+      if (s < 3600) return `há ${Math.round(s / 60)} min`;
+      if (s < 86400) return `há ${Math.round(s / 3600)} h`;
+      return `há ${Math.round(s / 86400)} dia(s)`;
+    },
     tamanho(bytes) {
       if (bytes < 1024) return bytes + " B";
       if (bytes < 1048576) return (bytes / 1024).toFixed(0) + " KB";
@@ -469,6 +477,28 @@
     return Util.el("div", { class: "subabas" },
       lista.map(([rota, rotulo, contagem]) => Util.el("a", { href: rota, class: "subaba" + (rota === atual ? " ativa" : "") },
         rotulo, contagem !== undefined && contagem !== null ? Util.el("span", { class: "contagem", text: String(contagem) }) : null)));
+  };
+
+  /** Indicador de disponibilidade (bolinha + texto) para servidores e links monitorados. */
+  UI.statusMonitor = function (m, compacto = false) {
+    if (!m) return compacto ? null : Util.el("span", { class: "status-mon nenhum", text: "Não monitorado" });
+    const rot = { online: "Online", offline: "Fora do ar", erro: "Erro na checagem", pendente: "Verificando…" }[m.status] || m.status;
+    let detalhe = "";
+    if (m.status === "online") detalhe = m.latencia != null ? `${m.latencia} ms` : "";
+    else if (m.status === "offline") detalhe = m.mudou ? Util.tempoRelativo(m.mudou) : "";
+    const titulo = [rot, m.erro, m.disponibilidade != null ? `${m.disponibilidade}% nas últimas 24h` : "", m.checagem ? `checado ${Util.tempoRelativo(m.checagem)}` : ""].filter(Boolean).join(" · ");
+    return Util.el("span", { class: `status-mon ${m.status}${compacto ? " compacto" : ""}`, title: titulo },
+      Util.el("span", { class: "bolinha" }),
+      compacto ? null : Util.el("span", { class: "status-texto" }, Util.el("strong", { text: rot }), detalhe ? Util.el("small", { text: detalhe }) : null)
+    );
+  };
+
+  /** Barra de percentual (uma série, uma cor). */
+  UI.barraPct = function (pct, rotulo) {
+    const cor = pct == null ? "" : pct >= 80 ? "ok" : pct >= 50 ? "medio" : "ruim";
+    const barra = Util.el("span", { class: "pct-barra " + cor });
+    barra.style.width = (pct || 0) + "%";
+    return Util.el("div", { class: "pct" }, Util.el("div", { class: "pct-trilho" }, barra), Util.el("span", { class: "pct-valor", text: pct == null ? "—" : `${pct}%` }), rotulo ? Util.el("span", { class: "pct-rotulo", text: rotulo }) : null);
   };
 
   /** Selo colorido para uma data de vencimento. */
