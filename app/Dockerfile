@@ -4,7 +4,8 @@ FROM node:22-alpine
 ENV NODE_ENV=production \
     DATA_DIR=/data \
     PORTA=3000 \
-    NODE_OPTIONS=--disable-warning=ExperimentalWarning
+    NODE_OPTIONS=--disable-warning=ExperimentalWarning \
+    TZ=America/Sao_Paulo
 
 WORKDIR /app
 

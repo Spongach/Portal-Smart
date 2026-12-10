@@ -98,10 +98,94 @@
     }
   }
 
+
+  // ======================= Painel (números + alertas) =======================
+  const NOMES_MES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+
+  function tile(icone, rotulo, valor, sub, href, alerta) {
+    return Util.el(href ? "a" : "div", { class: "tile" + (alerta ? " alerta" : ""), href: href || null },
+      Util.el("span", { class: "tile-rotulo" }, Util.svg(icone), rotulo),
+      Util.el("strong", { class: "tile-valor", text: valor }),
+      sub ? Util.el("span", { class: "tile-sub", text: sub }) : null
+    );
+  }
+
+  /** Barras simples (uma série): gasto com serviços por mês. Hover mostra o valor. */
+  function graficoGastos(dados) {
+    const hoje = new Date();
+    const meses = [];
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(hoje.getFullYear(), hoje.getMonth() - i, 1);
+      meses.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
+    }
+    const mapa = Object.fromEntries(dados.map((d) => [d.mes, d.total]));
+    const valores = meses.map((m) => mapa[m] || 0);
+    const max = Math.max(...valores, 1);
+    const tabela = Util.el("table", { class: "oculto-visual" },
+      Util.el("caption", { text: "Gasto com serviços por mês" }),
+      meses.map((m, i) => Util.el("tr", {}, Util.el("th", { text: m }), Util.el("td", { text: Util.moeda(valores[i]) }))));
+    return Util.el("div", { class: "grafico-card" },
+      Util.el("div", { class: "grafico-titulo" }, Util.el("strong", { text: "Gasto com serviços por mês" }), Util.el("span", { text: "últimos 6 meses · R$" })),
+      Util.el("div", { class: "barras", role: "img", "aria-label": "Gasto com serviços nos últimos 6 meses" },
+        meses.map((m, i) => {
+          const barra = Util.el("span", { class: "barra" + (valores[i] ? "" : " zero") });
+          barra.style.height = Math.max(2, Math.round((valores[i] / max) * 100)) + "%";
+          return Util.el("div", { class: "barra-col", tabindex: "0", "data-dica": `${NOMES_MES[+m.slice(5) - 1]}/${m.slice(2, 4)}: ${Util.moeda(valores[i])}` },
+            Util.el("div", { class: "barra-trilho" }, barra),
+            Util.el("span", { class: "barra-rotulo", text: NOMES_MES[+m.slice(5) - 1] }));
+        })),
+      tabela
+    );
+  }
+
+  async function carregarPainel(alvo, ctx) {
+    alvo.replaceChildren(UI.carregando());
+    let p;
+    try { p = await api.get(ctx.rotaUnidade("painel")); }
+    catch (e) { alvo.replaceChildren(); return; }
+    const n = p.numeros;
+    const eq = n.equipamentos;
+    const totalEq = Object.values(eq).reduce((a, b) => a + b, 0);
+    const tiles = [
+      p.chamados && !p.chamados.erro
+        ? tile("chamado", "Chamados abertos", String(p.chamados.abertos), p.chamados.altaPrioridade ? `${p.chamados.altaPrioridade} de prioridade alta` : "no GLPI", "#/chamados", p.chamados.altaPrioridade > 0)
+        : null,
+      tile("equipamento", "Equipamentos", String(totalEq), `${eq.computador} PCs · ${eq.medico} médicos · ${eq.nobreak} nobreaks · ${eq.impressora} impressoras`, "#/equipamentos"),
+      tile("alerta", "Em manutenção", String(n.emManutencao), "equipamentos parados", "#/equipamentos", n.emManutencao > 0),
+      tile("dinheiro", "Serviços no mês", Util.moeda(n.gastoMes), `${n.servicosMes} serviço(s)`, "#/fornecedores/servicos"),
+      tile("dinheiro", "A pagar", Util.moeda(n.pagamentosPendentes), `${n.qtdPagamentosPendentes} pendente(s)`, "#/fornecedores/servicos", n.qtdPagamentosPendentes > 0),
+      tile("kanban", "Projetos ativos", String(n.projetosAtivos), n.projetosAtrasados ? `${n.projetosAtrasados} com prazo vencido` : "em dia", "#/projetos", n.projetosAtrasados > 0),
+      tile("arquivo", "Contratos vigentes", String(n.contratosVigentes), null, "#/fornecedores/contratos")
+    ];
+
+    const COR = { vencido: "vermelho", proximo: "amarelo" };
+    const listaAlertas = p.alertas.length
+      ? Util.el("ul", { class: "lista-alertas" }, p.alertas.map((a) => Util.el("li", { class: a.nivel },
+          Util.el("a", { href: a.rota },
+            Util.el("span", { class: "alerta-icone" }, Util.svg(a.nivel === "vencido" ? "alerta" : "calendario")),
+            Util.el("span", { class: "alerta-texto" }, Util.el("strong", { text: a.grupo }), Util.el("span", { text: a.titulo })),
+            UI.selo((a.nivel === "vencido" ? "venceu " : "vence ") + Util.data(a.data), COR[a.nivel])
+          ))))
+      : Util.el("div", { class: "sem-alertas" }, Util.svg("escudo"), "Nada vencendo nos próximos 30 dias.");
+
+    alvo.replaceChildren(
+      Util.el("div", { class: "tiles" }, tiles),
+      Util.el("div", { class: "painel-linha" },
+        Util.el("div", { class: "alertas-card" },
+          Util.el("div", { class: "grafico-titulo" }, Util.el("strong", { text: "Atenção" }),
+            Util.el("span", { text: p.totalAlertas ? `${p.totalAlertas} item(ns) vencidos ou vencendo` : "" })),
+          listaAlertas),
+        graficoGastos(p.gastos6m)
+      )
+    );
+  }
+
   window.Smart.views.inicio = {
     render(alvo, ctx) {
       estado = { itens: [], ctx, corpo: Util.el("div", {}, UI.carregando()) };
+      const painel = Util.el("section", { class: "painel" });
       alvo.append(
+        painel,
         Util.el("div", { class: "secao-topo" },
           Util.el("h2", { text: "Sistemas e links" }),
           ctx.podeEscrever ? Util.el("button", { type: "button", class: "botao compacto", onclick: () => editar(null) }, Util.svg("mais"), "Novo link") : null
@@ -109,6 +193,7 @@
         estado.corpo
       );
       carregar();
+      carregarPainel(painel, ctx);
     },
     filtrar
   };

@@ -49,7 +49,9 @@ Nesse caso, publique a porta só para o localhost: `"127.0.0.1:8080:3000"` no `d
 
 ## Backup
 
-Tudo que importa fica no volume `portal-dados`: o banco `portal.db`, o `segredo.key` (se `APP_SECRET` não estiver no `.env`) e a pasta `backups/`.
+Tudo que importa fica no volume `portal-dados`: o banco `portal.db`, a pasta `anexos/` (contratos, notas fiscais, documentos), o `segredo.key` (se `APP_SECRET` não estiver no `.env`) e a pasta `backups/`.
+
+> O `node src/backup.js` copia **só o banco**. Os anexos precisam ir junto: copie a pasta `anexos/` inteira (ex.: `docker cp portal-smart:/data/anexos ./anexos-portal`) ou faça o backup do volume todo.
 
 ```bash
 # backup consistente com o portal rodando (mantém os últimos 14)
@@ -102,6 +104,17 @@ As migrações de banco rodam sozinhas na inicialização. Faça um backup antes
 6. Em **Administração → Unidades**, coloque o **ID da entidade** de cada unidade. O ID aparece na URL do GLPI ao abrir a entidade.
 
 O portal busca os chamados não solucionados e guarda o resultado em cache por 60 s para não sobrecarregar o GLPI.
+
+### Importar equipamentos do inventário (GLPI Agent)
+
+O mesmo usuário de serviço precisa de **leitura em Computadores e Impressoras** (e no tipo usado para nobreaks/equipamentos médicos, se houver). Em **Equipamentos**, cada aba tem o botão **Importar do GLPI**:
+
+- Itens novos são criados com a origem "GLPI".
+- Nos itens que já existem, o GLPI atualiza **só nome, série, fabricante e modelo**. Patrimônio, setor e IP são preenchidos apenas se estiverem vazios no portal.
+- Status, responsável, datas de manutenção, observações e anexos são **do portal** e nunca são sobrescritos.
+- Nada é apagado: se algo sumir do GLPI, continua no portal até alguém excluir.
+
+Nobreaks e equipamentos médicos normalmente não são inventariados pelo agente. Se vocês cadastram esses itens no GLPI (como Dispositivo ou ativo personalizado do GLPI 11), informe o tipo em `GLPI_ITEMTYPE_NOBREAK` / `GLPI_ITEMTYPE_MEDICO`.
 
 ## Recuperação de acesso
 

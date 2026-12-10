@@ -32,7 +32,7 @@ export function validar(dados, campos, parcial = false) {
 
     if (vazio) {
       if (regra.obrig) throw new ErroHttp(400, `O campo "${rotulo}" é obrigatório.`);
-      saida[nome] = regra.padrao !== undefined ? regra.padrao : (["inteiro", "porta", "data"].includes(regra.tipo) ? null : "");
+      saida[nome] = regra.padrao !== undefined ? regra.padrao : (["inteiro", "porta", "data", "decimal"].includes(regra.tipo) ? null : "");
       continue;
     }
 
@@ -60,6 +60,12 @@ export function validar(dados, campos, parcial = false) {
         v = n;
         break;
       }
+      case "decimal": {
+        const n = typeof v === "string" && v.includes(",") ? Number(v.replace(/\./g, "").replace(",", ".")) : Number(v);
+        if (!Number.isFinite(n) || n < 0 || n > 1e10) throw new ErroHttp(400, `"${rotulo}" precisa ser um valor válido.`);
+        v = Math.round(n * 100) / 100;
+        break;
+      }
       case "data":
         if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v) || isNaN(Date.parse(v))) throw new ErroHttp(400, `"${rotulo}" precisa ser uma data válida.`);
         break;
@@ -82,3 +88,8 @@ export const idNumerico = (v) => {
   if (!Number.isInteger(n) || n <= 0) throw new ErroHttp(400, "Identificador inválido.");
   return n;
 };
+
+/** Garante que a data final não é anterior à inicial. */
+export function conferirPeriodo(inicio, fim, rotulo = "A data final") {
+  if (inicio && fim && fim < inicio) throw new ErroHttp(400, `${rotulo} não pode ser anterior à data inicial.`);
+}

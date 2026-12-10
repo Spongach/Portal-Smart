@@ -2,7 +2,7 @@
 
 Portal interno da **Smart Tecnologia** que junta num lugar só, separados por unidade, os sistemas, servidores, fornecedores, projetos e chamados do GLPI. A ideia é parar de depender de favoritos do navegador.
 
-**Versão 0.2.0**: login com 2FA (Google Authenticator), cadastros por unidade, kanban de projetos, integração de leitura com o GLPI, administração de usuários e auditoria.
+**Versão 0.3.0**: login com 2FA (Google Authenticator), painel com alertas, equipamentos (com importação do inventário do GLPI), fornecedores com contratos e serviços realizados (notas fiscais anexadas), documentação controlada (Padi/LGPD), racks, kanban de projetos, administração e auditoria.
 
 ## O que tem
 
@@ -10,10 +10,13 @@ Portal interno da **Smart Tecnologia** que junta num lugar só, separados por un
 |---|---|
 | **Login + 2FA** | Usuário/senha + código do Google Authenticator (TOTP). Troca de senha e cadastro do 2FA obrigatórios no 1º acesso. 8 códigos de recuperação de uso único. |
 | **Unidades** | CRA Centro, CRA Jundiaí, Poli Saúde Jaiara e Goiânia. Escolha obrigatória no 1º acesso; troca pelo canto superior direito. Cada usuário só vê as unidades liberadas pra ele. |
-| **Início (links)** | Sistemas da unidade agrupados por categoria, com busca. O admin pode marcar um link como "todas as unidades". |
+| **Início** | Painel da unidade (chamados, equipamentos, gastos do mês, a pagar, projetos, contratos), lista de **alertas** (contrato vencendo, preventiva/calibração/controle de qualidade, troca de baterias, garantia, revisão de documento, pagamento, tarefa atrasada), gráfico de gastos e os links dos sistemas. |
 | **Chamados** | Chamados em aberto no GLPI, filtrados pela entidade da unidade, com atalho pra abrir chamado. |
-| **Servidores** | Mapa de equipamentos com IP e atalhos: SSH (copia o comando), RDP (baixa o `.rdp`) e acesso web. **Sem senhas.** |
-| **Fornecedores** | Contatos de suporte com telefone, WhatsApp, e-mail, site, contrato e SLA. |
+| **Equipamentos** | Abas **Computadores, Equipamentos médicos, Nobreaks e Impressoras**, cada uma com campos próprios (ANVISA, classe de risco, preventiva, calibração, autonomia, baterias, toner…). Importação do inventário do **GLPI Agent** sem sobrescrever o que foi cadastrado no portal. Anexos (laudos, certificados) e histórico de serviços por equipamento. |
+| **Servidores** | Mapa de equipamentos de rede/servidores com IP e atalhos: SSH (copia o comando), RDP (baixa o `.rdp`) e acesso web. **Sem senhas.** |
+| **Racks** | Cadastro dos racks e montagem visual por posição (U), sem sobreposição, com vínculo aos servidores. |
+| **Fornecedores** | Abas **Fornecedores** (representante, suporte, site do suporte, vigência do contrato, SLA), **Contratos** (vigência, valor, aviso prévio, renovação, PDF anexado) e **Serviços realizados** (manutenção e financeiro, com NF em PDF/XML anexada, filtro por mês e totais). |
+| **Documentação** | Documentos controlados (políticas, POPs, SLAs internos, requisitos da Norma Padi/CBR, LGPD): código, versão, status, aprovação, próxima revisão, **histórico de versões com motivo**, classificação de acesso e anexos. Modelos prontos para começar. |
 | **Projetos** | Projetos por unidade com quadro kanban (arrastar e soltar), prioridade, prazo e progresso. |
 | **Administração** | Usuários (perfis, unidades, reset de senha e de 2FA, desbloqueio), unidades (inclusive o ID da entidade no GLPI) e auditoria. |
 
@@ -82,12 +85,19 @@ Portal-Smart/
     │   ├── auditoria.js         # trilha de auditoria + expurgo por prazo
     │   ├── validacao.js         # validação de entrada
     │   ├── backup.js            # backup consistente do banco
+    │   ├── glpi.js              # cliente da API REST do GLPI
+    │   ├── permissoes.js        # classificação da informação
     │   └── rotas/
     │       ├── auth.js          # login em etapas + 2FA
     │       ├── conta.js         # /api/me, unidade ativa, troca de senha
     │       ├── conteudo.js      # links, servidores, fornecedores
     │       ├── projetos.js      # projetos + kanban
-    │       ├── chamados.js      # integração GLPI
+    │       ├── chamados.js      # chamados do GLPI
+    │       ├── equipamentos.js  # equipamentos + importação do GLPI
+    │       ├── documentos.js    # documentação controlada + histórico
+    │       ├── racks.js         # racks e montagem por U
+    │       ├── anexos.js        # upload/download seguro de arquivos
+    │       ├── painel.js        # números e alertas do Início
     │       └── admin.js         # usuários, unidades, auditoria
     ├── public/                  # frontend (HTML/CSS/JS puro, sem build)
     │   ├── index.html           # login, 2FA, troca de senha, códigos

@@ -54,6 +54,8 @@ A Smart atende várias unidades e clientes, e o objetivo futuro é vender o port
 | Vazamento por erro | Erros 500 retornam mensagem genérica. Logs ocultam cookies |
 | Container | Usuário sem root, sistema de arquivos somente leitura (exceto `/data`), `cap_drop: ALL`, `no-new-privileges` |
 | Senhas de equipamentos | **O portal não guarda.** Use um cofre (Vaultwarden/Passbolt). O portal guarda só IP e forma de acesso |
+| Upload de arquivos | Só PDF, XML, PNG/JPG, DOCX/XLSX/ODT/ODS, até 20 MB, com o **conteúdo conferido** (não só a extensão). Arquivo salvo com nome aleatório fora da pasta pública, `chmod 600`, SHA-256 registrado. Download só por quem tem acesso ao registro, sempre auditado |
+| Documentos | Classificação **interno / restrito / confidencial** filtrada no servidor. Leitura de restrito/confidencial fica na auditoria. Documento vigente só muda com motivo, e a versão anterior vai para o histórico |
 
 ## Auditoria
 
@@ -64,7 +66,8 @@ Ficam registrados login (sucesso, falha e bloqueio), logout, ativação e falhas
 | Item | Como está |
 |---|---|
 | **Dados pessoais tratados** | Colaboradores: login, nome, e-mail, IP e horários de acesso. Fornecedores: nome, telefone, WhatsApp e e-mail de contato |
-| **Dados de pacientes** | **Nenhum.** RIS, PACS e outros sistemas clínicos aparecem só como link |
+| **Dados de pacientes** | **Nenhum.** RIS, PACS e outros sistemas clínicos aparecem só como link. Atenção: notas fiscais, laudos e documentos anexados **não devem** conter dados de pacientes. Se um laudo de equipamento citar paciente, anonimize antes de anexar |
+| **Notas fiscais e contratos** | Contêm dados de pessoas jurídicas e, às vezes, de representantes (nome, CPF em NF de autônomo). Base legal: execução de contrato e obrigação legal/fiscal (art. 7º, II e V). Retenção sugerida: 5 anos (prazo fiscal) |
 | **Base legal** | Execução de contrato e legítimo interesse (operação e segurança de TI), art. 7º, V e IX |
 | **Finalidade** | Controle de acesso, rastreabilidade e organização do suporte de TI |
 | **Minimização** | Só o necessário. Sem foto, documento ou dado sensível |
@@ -79,15 +82,17 @@ Ficam registrados login (sucesso, falha e bloqueio), logout, ativação e falhas
 
 - [x] **0.1:** telas de login, seleção de unidade e portal
 - [x] **0.2:** backend, login com 2FA, links, servidores, fornecedores, projetos/kanban, GLPI (leitura), administração, auditoria
-- [ ] **0.3:**
+- [x] **0.3:** painel com alertas, equipamentos (+ importação GLPI), contratos, serviços realizados com NF, documentação controlada, racks
+- [ ] **0.4 (a definir juntos):**
+  - [ ] Racks: portas, patch e cabeamento
+  - [ ] Planta da clínica e da sala de servidores
+  - [ ] Chat interno
   - [ ] Abrir chamado no GLPI direto do portal
-  - [ ] Ícones e favicons dos sistemas
-  - [ ] Favoritos por usuário
-  - [ ] Exportar cadastros para CSV
-- [ ] **0.4:**
+  - [ ] Exportar cadastros para CSV/Excel
+- [ ] **0.5:**
   - [ ] Login opcional via OIDC (Keycloak) ou LDAP (AD/UCS), mantendo o 2FA
   - [ ] Status online/offline dos equipamentos (ping/HTTP)
-- [ ] **0.5:**
+- [ ] **0.6:**
   - [ ] Notificações de prazos de projetos
   - [ ] Comentários nas tarefas
   - [ ] Anexos

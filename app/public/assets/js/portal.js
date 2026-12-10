@@ -7,9 +7,12 @@
   const ABAS = [
     { rota: "inicio", rotulo: "Início", icone: "inicio", view: "inicio", busca: "Buscar sistemas e links…" },
     { rota: "chamados", rotulo: "Chamados", icone: "chamado", view: "chamados", busca: "Buscar chamados…" },
+    { rota: "equipamentos", rotulo: "Equipamentos", icone: "equipamento", view: "equipamentos", busca: "Buscar por nome, patrimônio, série, setor, IP…" },
     { rota: "servidores", rotulo: "Servidores", icone: "servidor", view: "servidores", busca: "Buscar por nome, IP, função…" },
-    { rota: "fornecedores", rotulo: "Fornecedores", icone: "contato", view: "fornecedores", busca: "Buscar fornecedores e contatos…" },
+    { rota: "racks", rotulo: "Racks", icone: "rack", view: "racks", busca: null },
+    { rota: "fornecedores", rotulo: "Fornecedores", icone: "contato", view: "fornecedores", busca: "Buscar…" },
     { rota: "projetos", rotulo: "Projetos", icone: "kanban", view: "projetos", busca: "Buscar projetos e tarefas…" },
+    { rota: "documentacao", rotulo: "Documentação", icone: "documento", view: "documentacao", busca: "Buscar documentos…" },
     { rota: "admin", rotulo: "Administração", icone: "admin", view: "admin", busca: null, soAdmin: true }
   ];
 

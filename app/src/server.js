@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
 import fastifyCookie from "@fastify/cookie";
 import fastifyStatic from "@fastify/static";
+import fastifyMultipart from "@fastify/multipart";
 
 import { config } from "./config.js";
 import { iniciarBanco, db } from "./db.js";
@@ -15,6 +16,11 @@ import rotasConteudo from "./rotas/conteudo.js";
 import rotasProjetos from "./rotas/projetos.js";
 import rotasChamados from "./rotas/chamados.js";
 import rotasAdmin from "./rotas/admin.js";
+import rotasAnexos, { limparAnexosOrfaos, TAMANHO_MAXIMO } from "./rotas/anexos.js";
+import rotasEquipamentos from "./rotas/equipamentos.js";
+import rotasDocumentos from "./rotas/documentos.js";
+import rotasRacks from "./rotas/racks.js";
+import rotasPainel from "./rotas/painel.js";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 
@@ -31,6 +37,7 @@ const app = Fastify({
 });
 
 await app.register(fastifyCookie);
+await app.register(fastifyMultipart, { limits: { fileSize: TAMANHO_MAXIMO, files: 1, fields: 5, parts: 6 } });
 
 // ---------- Cabeçalhos de segurança ----------
 const CSP = [
@@ -51,7 +58,7 @@ app.addHook("onSend", async (req, reply) => {
   reply.header("X-Frame-Options", "DENY");
   reply.header("Referrer-Policy", "no-referrer");
   reply.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
-  reply.header("Content-Security-Policy", CSP);
+  if (!reply.semCsp) reply.header("Content-Security-Policy", CSP);
   reply.header("Cross-Origin-Opener-Policy", "same-origin");
   if (req.protocol === "https") reply.header("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   const tipo = String(reply.getHeader("content-type") || "");
@@ -98,6 +105,11 @@ await app.register(rotasConteudo);
 await app.register(rotasProjetos);
 await app.register(rotasChamados);
 await app.register(rotasAdmin);
+await app.register(rotasAnexos);
+await app.register(rotasEquipamentos);
+await app.register(rotasDocumentos);
+await app.register(rotasRacks);
+await app.register(rotasPainel);
 
 await app.register(fastifyStatic, {
   root: path.join(DIR, "..", "public"),
@@ -110,8 +122,9 @@ await app.register(fastifyStatic, {
 // ---------- Rotinas periódicas ----------
 limparSessoesExpiradas();
 expurgarAuditoria();
+limparAnexosOrfaos();
 setInterval(limparSessoesExpiradas, 15 * 60_000).unref();
-setInterval(expurgarAuditoria, 24 * 3600_000).unref();
+setInterval(() => { expurgarAuditoria(); limparAnexosOrfaos(); }, 24 * 3600_000).unref();
 
 // ---------- Encerramento limpo ----------
 for (const sinal of ["SIGINT", "SIGTERM"]) {

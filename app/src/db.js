@@ -163,6 +163,165 @@ const MIGRACOES = [
     detalhe TEXT
   );
   CREATE INDEX idx_auditoria_quando ON auditoria(quando);
+  `,
+
+  // 2 — v0.3: fornecedores ampliados, equipamentos, contratos, serviços, documentação, racks, anexos
+  `
+  ALTER TABLE fornecedores ADD COLUMN site_suporte TEXT NOT NULL DEFAULT '';
+  ALTER TABLE fornecedores ADD COLUMN representante TEXT NOT NULL DEFAULT '';
+  ALTER TABLE fornecedores ADD COLUMN representante_contato TEXT NOT NULL DEFAULT '';
+  ALTER TABLE fornecedores ADD COLUMN contrato_inicio TEXT;
+  ALTER TABLE fornecedores ADD COLUMN contrato_fim TEXT;
+
+  CREATE TABLE equipamentos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    unidade_id TEXT NOT NULL REFERENCES unidades(id) ON DELETE CASCADE,
+    categoria TEXT NOT NULL CHECK (categoria IN ('computador','medico','nobreak','impressora')),
+    nome TEXT NOT NULL,
+    patrimonio TEXT NOT NULL DEFAULT '',
+    numero_serie TEXT NOT NULL DEFAULT '',
+    fabricante TEXT NOT NULL DEFAULT '',
+    modelo TEXT NOT NULL DEFAULT '',
+    setor TEXT NOT NULL DEFAULT '',
+    responsavel TEXT NOT NULL DEFAULT '',
+    ip TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'ativo' CHECK (status IN ('ativo','manutencao','reserva','baixado')),
+    data_aquisicao TEXT,
+    garantia_ate TEXT,
+    fornecedor_id INTEGER REFERENCES fornecedores(id) ON DELETE SET NULL,
+    observacao TEXT NOT NULL DEFAULT '',
+    dados TEXT NOT NULL DEFAULT '{}',           -- campos específicos da categoria (JSON)
+    origem TEXT NOT NULL DEFAULT 'manual' CHECK (origem IN ('manual','glpi')),
+    glpi_itemtype TEXT,
+    glpi_id INTEGER,
+    glpi_dados TEXT,                            -- último retrato vindo do GLPI (JSON)
+    glpi_sincronizado_em INTEGER,
+    criado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    criado_em INTEGER NOT NULL,
+    atualizado_em INTEGER NOT NULL
+  );
+  CREATE INDEX idx_equip_unidade ON equipamentos(unidade_id, categoria);
+  CREATE UNIQUE INDEX idx_equip_glpi ON equipamentos(glpi_itemtype, glpi_id) WHERE glpi_id IS NOT NULL;
+
+  CREATE TABLE contratos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    unidade_id TEXT REFERENCES unidades(id) ON DELETE CASCADE,   -- NULL = todas as unidades
+    fornecedor_id INTEGER NOT NULL REFERENCES fornecedores(id) ON DELETE CASCADE,
+    numero TEXT NOT NULL DEFAULT '',
+    objeto TEXT NOT NULL,
+    inicio TEXT,
+    fim TEXT,
+    valor_mensal REAL,
+    valor_total REAL,
+    renovacao_automatica INTEGER NOT NULL DEFAULT 0,
+    aviso_previo_dias INTEGER,
+    responsavel_interno TEXT NOT NULL DEFAULT '',
+    observacao TEXT NOT NULL DEFAULT '',
+    criado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    criado_em INTEGER NOT NULL,
+    atualizado_em INTEGER NOT NULL
+  );
+  CREATE INDEX idx_contratos_unidade ON contratos(unidade_id);
+
+  CREATE TABLE servicos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    unidade_id TEXT NOT NULL REFERENCES unidades(id) ON DELETE CASCADE,
+    fornecedor_id INTEGER REFERENCES fornecedores(id) ON DELETE SET NULL,
+    contrato_id INTEGER REFERENCES contratos(id) ON DELETE SET NULL,
+    equipamento_id INTEGER REFERENCES equipamentos(id) ON DELETE SET NULL,
+    data TEXT NOT NULL,
+    tipo TEXT NOT NULL DEFAULT 'corretiva' CHECK (tipo IN ('preventiva','corretiva','calibracao','instalacao','consultoria','outro')),
+    descricao TEXT NOT NULL,
+    tecnico_fornecedor TEXT NOT NULL DEFAULT '',
+    chamado_glpi INTEGER,
+    valor REAL,
+    nf_numero TEXT NOT NULL DEFAULT '',
+    nf_emissao TEXT,
+    vencimento TEXT,
+    pagamento TEXT NOT NULL DEFAULT 'pendente' CHECK (pagamento IN ('pendente','pago','sem_custo','garantia')),
+    observacao TEXT NOT NULL DEFAULT '',
+    criado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    criado_em INTEGER NOT NULL,
+    atualizado_em INTEGER NOT NULL
+  );
+  CREATE INDEX idx_servicos_unidade ON servicos(unidade_id, data);
+
+  CREATE TABLE documentos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    unidade_id TEXT REFERENCES unidades(id) ON DELETE CASCADE,   -- NULL = todas as unidades
+    codigo TEXT NOT NULL DEFAULT '',            -- ex.: POP-TI-001
+    titulo TEXT NOT NULL,
+    categoria TEXT NOT NULL,
+    referencia TEXT NOT NULL DEFAULT '',        -- requisito Padi, artigo LGPD, norma...
+    versao TEXT NOT NULL DEFAULT '1.0',
+    status TEXT NOT NULL DEFAULT 'rascunho' CHECK (status IN ('rascunho','vigente','revisao','obsoleto')),
+    classificacao TEXT NOT NULL DEFAULT 'interno' CHECK (classificacao IN ('interno','restrito','confidencial')),
+    elaborado_por TEXT NOT NULL DEFAULT '',
+    aprovado_por TEXT NOT NULL DEFAULT '',
+    publicado_em TEXT,
+    proxima_revisao TEXT,
+    conteudo TEXT NOT NULL DEFAULT '',
+    criado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    criado_em INTEGER NOT NULL,
+    atualizado_em INTEGER NOT NULL
+  );
+  CREATE INDEX idx_documentos_unidade ON documentos(unidade_id);
+
+  CREATE TABLE documento_historico (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    documento_id INTEGER NOT NULL REFERENCES documentos(id) ON DELETE CASCADE,
+    versao TEXT NOT NULL,
+    status TEXT NOT NULL,
+    titulo TEXT NOT NULL,
+    conteudo TEXT NOT NULL,
+    alterado_por TEXT,
+    alterado_em INTEGER NOT NULL,
+    motivo TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX idx_dochist_doc ON documento_historico(documento_id);
+
+  CREATE TABLE racks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    unidade_id TEXT NOT NULL REFERENCES unidades(id) ON DELETE CASCADE,
+    nome TEXT NOT NULL,
+    local TEXT NOT NULL DEFAULT '',
+    altura_u INTEGER NOT NULL DEFAULT 12 CHECK (altura_u BETWEEN 1 AND 60),
+    tipo TEXT NOT NULL DEFAULT 'parede' CHECK (tipo IN ('parede','piso','aberto')),
+    observacao TEXT NOT NULL DEFAULT '',
+    criado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    criado_em INTEGER NOT NULL,
+    atualizado_em INTEGER NOT NULL
+  );
+  CREATE INDEX idx_racks_unidade ON racks(unidade_id);
+
+  CREATE TABLE rack_itens (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    rack_id INTEGER NOT NULL REFERENCES racks(id) ON DELETE CASCADE,
+    nome TEXT NOT NULL,
+    tipo TEXT NOT NULL DEFAULT 'outro',
+    u_inicio INTEGER NOT NULL,                  -- U mais baixa ocupada (1 = base)
+    altura_u INTEGER NOT NULL DEFAULT 1,
+    servidor_id INTEGER REFERENCES servidores(id) ON DELETE SET NULL,
+    portas INTEGER,
+    observacao TEXT NOT NULL DEFAULT '',
+    criado_em INTEGER NOT NULL,
+    atualizado_em INTEGER NOT NULL
+  );
+  CREATE INDEX idx_rackitens_rack ON rack_itens(rack_id);
+
+  CREATE TABLE anexos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entidade TEXT NOT NULL CHECK (entidade IN ('contrato','servico','documento','equipamento')),
+    entidade_id INTEGER NOT NULL,
+    nome_original TEXT NOT NULL,
+    arquivo TEXT NOT NULL UNIQUE,               -- nome aleatório no disco
+    tipo_mime TEXT NOT NULL,
+    tamanho INTEGER NOT NULL,
+    sha256 TEXT NOT NULL,
+    enviado_por INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    enviado_em INTEGER NOT NULL
+  );
+  CREATE INDEX idx_anexos_entidade ON anexos(entidade, entidade_id);
   `
 ];
 
