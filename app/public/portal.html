@@ -7,13 +7,14 @@
   <title>Portal Smart</title>
   <link rel="icon" href="assets/img/logo-smart.svg" type="image/svg+xml">
   <link rel="stylesheet" href="assets/css/style.css">
+  <link rel="stylesheet" href="assets/css/componentes.css">
 </head>
 <body class="portal">
   <header class="topo">
-    <div class="logo pequena">
+    <a class="logo pequena" href="#/inicio" aria-label="Início">
       <img src="assets/img/logo-smart.svg" alt="">
       <div class="logo-texto"><strong>Smart</strong><span>Tecnologia</span></div>
-    </div>
+    </a>
 
     <div class="topo-direita">
       <!-- Seletor de unidade (canto superior direito) -->
@@ -33,40 +34,39 @@
         <button type="button" class="avatar" id="avatar" aria-haspopup="menu" aria-expanded="false" aria-label="Menu do usuário"></button>
         <div class="menu-suspenso" role="menu">
           <div class="quem"><strong id="usuario-nome"></strong><span id="usuario-login"></span></div>
+          <button type="button" class="menu-item" id="btn-conta" role="menuitem">Minha conta</button>
           <button type="button" class="menu-item perigo" id="btn-sair" role="menuitem">Sair</button>
         </div>
       </div>
     </div>
   </header>
 
+  <nav class="abas" id="abas" aria-label="Seções do portal"></nav>
+
   <main class="conteudo">
     <section class="cabecalho-unidade">
       <div>
-        <small>Você está em</small>
+        <small id="secao-atual">Você está em</small>
         <h1 id="titulo-unidade"></h1>
         <p id="cidade-unidade"></p>
       </div>
-      <div class="busca">
+      <div class="busca" id="caixa-busca">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
-        <input type="search" id="busca" placeholder="Buscar sistemas, links, contatos…" aria-label="Buscar">
+        <input type="search" id="busca" placeholder="Buscar…" aria-label="Buscar nesta seção">
       </div>
     </section>
 
-    <section class="secao">
-      <div class="secao-topo">
-        <h2>Sistemas e links <span id="contagem-links"></span></h2>
-      </div>
-      <div id="area-links"></div>
-    </section>
-
-    <section class="secao">
-      <div class="secao-topo"><h2>Módulos</h2></div>
-      <div class="grade-modulos" id="grade-modulos"></div>
-    </section>
+    <div id="aviso-codigos" class="faixa-aviso oculto" role="status"></div>
+    <div id="vista"></div>
   </main>
 
-  <script src="assets/js/config.js"></script>
   <script src="assets/js/core.js"></script>
+  <script src="assets/js/views/inicio.js"></script>
+  <script src="assets/js/views/chamados.js"></script>
+  <script src="assets/js/views/servidores.js"></script>
+  <script src="assets/js/views/fornecedores.js"></script>
+  <script src="assets/js/views/projetos.js"></script>
+  <script src="assets/js/views/admin.js"></script>
   <script src="assets/js/portal.js"></script>
 </body>
 </html>

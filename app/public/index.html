@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Entrar · Portal Smart</title>
+  <link rel="icon" href="assets/img/logo-smart.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/css/style.css">
+  <link rel="stylesheet" href="assets/css/componentes.css">
+</head>
+<body>
+  <main class="fundo">
+    <section class="cartao" id="cartao" aria-live="polite">
+      <div class="logo">
+        <img src="assets/img/logo-smart.svg" alt="">
+        <div class="logo-texto"><strong>Smart</strong><span>Tecnologia</span></div>
+      </div>
+
+      <div class="mensagem-erro" id="erro" role="alert"></div>
+
+      <!-- Etapa 1: usuário e senha -->
+      <div class="etapa" id="etapa-login">
+        <h1>Portal Smart</h1>
+        <p class="sub">Acesse com seu usuário e senha</p>
+        <form id="form-login" novalidate autocomplete="on">
+          <div class="campo">
+            <label for="usuario">Usuário</label>
+            <div class="entrada">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>
+              <input id="usuario" name="username" type="text" placeholder="nome.sobrenome" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required>
+            </div>
+          </div>
+          <div class="campo">
+            <label for="senha">Senha</label>
+            <div class="entrada">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+              <input id="senha" name="password" type="password" placeholder="••••••••" autocomplete="current-password" maxlength="128" required>
+              <button type="button" class="ver-senha" data-alvo="senha" aria-label="Mostrar senha">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </div>
+          <button type="submit" class="botao">Entrar</button>
+        </form>
+      </div>
+
+      <!-- Etapa 2: código do autenticador -->
+      <div class="etapa oculto" id="etapa-2fa">
+        <div class="icone-etapa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="M9 12l2 2 4-4"/></svg></div>
+        <h1>Verificação em duas etapas</h1>
+        <p class="sub" id="sub-2fa">Abra o Google Authenticator e digite o código de 6 dígitos do <strong>Portal Smart</strong>.</p>
+        <form id="form-2fa" novalidate>
+          <div class="campo" id="campo-codigo">
+            <input id="codigo-2fa" class="codigo-otp" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" placeholder="000000" aria-label="Código de 6 dígitos">
+          </div>
+          <div class="campo oculto" id="campo-recuperacao">
+            <label for="codigo-recuperacao">Código de recuperação</label>
+            <input id="codigo-recuperacao" class="entrada-simples" type="text" autocomplete="off" placeholder="XXXXX-XXXXX" maxlength="11">
+          </div>
+          <button type="submit" class="botao">Verificar</button>
+        </form>
+        <div class="links-etapa">
+          <button type="button" class="link-botao" id="alternar-recuperacao">Perdi o celular — usar código de recuperação</button>
+          <button type="button" class="link-botao" data-voltar>Voltar ao login</button>
+        </div>
+      </div>
+
+      <!-- Etapa 3: troca obrigatória de senha -->
+      <div class="etapa oculto" id="etapa-senha">
+        <div class="icone-etapa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="M11.5 11.5L21 2M17 6l3 3M15 8l2 2"/></svg></div>
+        <h1>Crie sua senha</h1>
+        <p class="sub">Por segurança, defina uma senha pessoal antes de continuar.</p>
+        <form id="form-senha" novalidate>
+          <div class="campo">
+            <label for="nova-senha">Nova senha</label>
+            <div class="entrada sem-icone">
+              <input id="nova-senha" type="password" autocomplete="new-password" maxlength="128">
+              <button type="button" class="ver-senha" data-alvo="nova-senha" aria-label="Mostrar senha">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="campo">
+            <label for="confirma-senha">Confirme a nova senha</label>
+            <div class="entrada sem-icone">
+              <input id="confirma-senha" type="password" autocomplete="new-password" maxlength="128">
+            </div>
+          </div>
+          <ul class="requisitos" id="requisitos">
+            <li data-req="tamanho">Pelo menos 10 caracteres</li>
+            <li data-req="letra">Pelo menos uma letra</li>
+            <li data-req="numero">Pelo menos um número</li>
+            <li data-req="igual">As duas senhas iguais</li>
+          </ul>
+          <button type="submit" class="botao">Salvar senha</button>
+        </form>
+      </div>
+
+      <!-- Etapa 4: cadastro do 2FA -->
+      <div class="etapa oculto" id="etapa-cadastro-2fa">
+        <h1>Ative a verificação em duas etapas</h1>
+        <p class="sub">Obrigatório para acessar o portal.</p>
+        <ol class="passos-2fa">
+          <li>Instale o <strong>Google Authenticator</strong> no celular (Android ou iPhone).</li>
+          <li>No app, toque em <strong>+</strong> → <strong>Ler código QR</strong> e aponte para a imagem abaixo.</li>
+          <li>Digite o código de 6 dígitos que aparecer no app.</li>
+        </ol>
+        <div class="qr-caixa">
+          <img id="qr-img" alt="QR code para o Google Authenticator" width="200" height="200">
+        </div>
+        <details class="segredo-manual">
+          <summary>Não consegue ler o QR? Digite a chave manualmente</summary>
+          <p>Conta: <strong id="qr-conta"></strong> · Tipo: <strong>baseada no tempo</strong></p>
+          <div class="segredo-linha"><code id="qr-segredo"></code><button type="button" class="botao-sec compacto" id="copiar-segredo">Copiar</button></div>
+        </details>
+        <form id="form-ativar-2fa" novalidate>
+          <div class="campo">
+            <input id="codigo-ativar" class="codigo-otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" aria-label="Código de 6 dígitos">
+          </div>
+          <button type="submit" class="botao">Ativar e continuar</button>
+        </form>
+      </div>
+
+      <!-- Etapa 5: códigos de recuperação -->
+      <div class="etapa oculto" id="etapa-codigos">
+        <div class="icone-etapa ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></div>
+        <h1>2FA ativado!</h1>
+        <p class="sub">Guarde estes <strong>códigos de recuperação</strong> em local seguro. Cada um funciona <strong>uma única vez</strong>, caso você perca o celular.</p>
+        <div class="codigos-grade" id="codigos-grade"></div>
+        <div class="linha-acoes">
+          <button type="button" class="botao-sec" id="copiar-codigos">Copiar</button>
+          <button type="button" class="botao-sec" id="baixar-codigos">Baixar .txt</button>
+        </div>
+        <label class="check-linha confirmacao"><input type="checkbox" id="guardei"> Guardei os códigos em local seguro</label>
+        <button type="button" class="botao" id="continuar-codigos" disabled>Continuar</button>
+      </div>
+
+      <p class="rodape">© <span id="ano"></span> Smart Tecnologia · Uso interno · Acesso monitorado</p>
+    </section>
+  </main>
+
+  <script src="assets/js/core.js"></script>
+  <script src="assets/js/login.js"></script>
+</body>
+</html>

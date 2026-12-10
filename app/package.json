@@ -1,0 +1,23 @@
+{
+  "name": "portal-smart",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Portal Smart — centralizador de sistemas, servidores, fornecedores, projetos e chamados por unidade",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.js",
+    "dev": "node --disable-warning=ExperimentalWarning --watch src/server.js",
+    "backup": "node --disable-warning=ExperimentalWarning src/backup.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.1.5",
+    "@fastify/static": "^11.0.0",
+    "fastify": "^5.12.8",
+    "qrcode": "^1.5.4"
+  }
+}

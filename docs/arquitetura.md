@@ -1,56 +1,96 @@
-# Arquitetura, roadmap e segurança
+# Arquitetura, segurança e LGPD
 
 ## Princípios
 
-- **Centralizar o que já existe.** O portal é porta de entrada; o GLPI continua sendo a base de chamados, ativos e fornecedores.
-- **Leve.** Tudo em Docker Compose, com poucos containers e limites de recurso.
-- **Sem dados fixos no código.** Links, servidores e contatos são cadastrados pela interface, separados por unidade.
-- **Segurança e LGPD desde o início**, não como remendo no fim.
+- **Centralizar o que já existe.** O portal é a porta de entrada. O GLPI continua sendo a base de chamados e ativos, e o portal só lê e aponta pra ele.
+- **Leve.** Um container, sem banco externo, com limite de recursos.
+- **Nada fixo no código.** Links, servidores, fornecedores e projetos são cadastrados pela interface, separados por unidade.
+- **Segurança e LGPD desde a primeira versão.**
 
-## Roadmap
+## Visão geral
 
-### Fase 1: interface (atual)
-- [x] Tela de login (simulada)
-- [x] Seleção de unidade obrigatória no primeiro acesso
-- [x] Portal com troca de unidade no canto superior direito
-- [x] Docker Compose com nginx sem root e cabeçalhos de segurança
+```
+Navegador ──HTTPS──▶ [proxy reverso (opcional)] ──▶ container portal-smart
+                                                     ├─ Fastify (API /api/*)
+                                                     ├─ arquivos estáticos (public/)
+                                                     └─ SQLite em /data (volume)
+                                                            │
+                                             (leitura) ─────┴──▶ GLPI API REST
+```
 
-### Fase 2: backend e login real
-- [ ] API (Node.js + Fastify) com banco PostgreSQL ou SQLite
-- [ ] Login via **Keycloak (OIDC)**, que já é o SSO do AD/UCS, sem guardar senha no portal
-- [ ] Sessão validada no servidor (cookie `HttpOnly`, `Secure`, `SameSite=Strict`)
-- [ ] Perfis: `admin` (cadastra), `tecnico` (usa), `leitura`
-- [ ] Permissão por unidade (o usuário só vê as unidades liberadas pra ele)
-- [ ] **Cadastro de links** por unidade (nome, URL, categoria, ícone, observação)
+- **Backend:** Node.js 22 + Fastify. São 4 dependências diretas: fastify, @fastify/static, @fastify/cookie e qrcode.
+- **Banco:** SQLite nativo do Node (`node:sqlite`) em modo WAL, com migrações versionadas em `db.js`.
+- **Frontend:** HTML/CSS/JS puro, sem etapa de build e sem bibliotecas externas.
+- **Isolamento por unidade:** toda rota de conteúdo é `/api/u/:unidade/...`, e o servidor confere em cada requisição se o usuário tem acesso àquela unidade.
 
-### Fase 3: módulos
-- [ ] Chamados: leitura e abertura via API REST do GLPI
-- [ ] Servidores: mapa de IPs com atalhos SSH / RDP / web
-- [ ] Fornecedores: contatos de suporte (sincronizar com Fornecedores/Contatos do GLPI)
-- [ ] Projetos: kanban por unidade
+## Autenticação
 
-### Fase 4: produto
-- [ ] Multiempresa (cada cliente com suas unidades)
-- [ ] Personalização de marca por cliente
+1. **Usuário e senha.** A senha é guardada com hash **scrypt** (N=2¹⁵, sal aleatório) e comparada em tempo constante. Quando o usuário não existe, o servidor gasta o mesmo tempo de verificação, pra não dar pra descobrir logins válidos pelo tempo de resposta.
+2. **2FA obrigatório (TOTP, RFC 6238).** É compatível com Google Authenticator, Microsoft Authenticator e outros. O segredo de cada usuário fica **criptografado com AES-256-GCM** no banco, com chave derivada de `APP_SECRET`. Aceita ±30 s de diferença de relógio e **bloqueia a reutilização** do mesmo código.
+3. **Códigos de recuperação:** 8 por usuário, guardados só como hash e válidos uma única vez.
+4. **Sessão:**
+   - Token aleatório de 256 bits num cookie `HttpOnly`, `SameSite=Strict` e `Secure` (quando em HTTPS). No banco fica só o hash SHA-256 do token.
+   - Depois da senha, a sessão é "parcial" e vale 10 min. Só depois do 2FA ela vira "completa", e o token é **trocado** nessa hora (evita fixação de sessão).
+   - Expira em 8 h, ou em 60 min sem uso. Os dois valores são configuráveis.
+   - Trocar a senha derruba as outras sessões do usuário. Resetar senha ou 2FA, ou desativar o usuário, derruba todas.
+5. **Força bruta:**
+   - Depois de 5 senhas erradas, a conta fica bloqueada por 15 min.
+   - Depois de 5 códigos 2FA errados, a sessão parcial é encerrada.
+   - O número de tentativas por IP é limitado. O limite é alto de propósito, porque atrás de NAT a unidade inteira sai pelo mesmo IP.
 
-## Segurança
+### Por que não usar o Keycloak/AD agora?
 
-| Item | Como será tratado |
+A Smart atende várias unidades e clientes, e o objetivo futuro é vender o portal como produto. Com login próprio e 2FA, o portal não depende do AD de um cliente específico. A integração com OIDC (Keycloak) ou LDAP pode entrar depois como **opção** de login, mantendo o 2FA.
+
+## Proteções da aplicação
+
+| Ameaça | Proteção |
 |---|---|
-| Autenticação | Keycloak/OIDC. O portal nunca recebe nem guarda senha |
-| Autorização | Checada no **backend** a cada requisição, por perfil e unidade |
-| Senhas de equipamentos | **Não ficam no portal.** Usar cofre próprio (Vaultwarden/Passbolt); o portal guarda só o link |
-| Transporte | HTTPS obrigatório via proxy reverso, HSTS ativo |
-| XSS | Conteúdo cadastrado renderizado sempre como texto (`textContent`), CSP restritiva |
-| Container | nginx sem root, sistema de arquivos somente leitura, `cap_drop: ALL`, `no-new-privileges` |
-| Segredos | Somente em `.env` (fora do Git) |
-| Auditoria | Log de login, troca de unidade, cadastro/edição/exclusão (quem, quando, o quê, IP) |
+| XSS | Dado do banco sempre renderizado como texto (`textContent`). CSP `script-src 'self'`, sem script inline. URLs só `http`/`https` (bloqueia `javascript:`) |
+| CSRF | Cookie `SameSite=Strict`. Toda requisição que altera dado exige o cabeçalho `X-Portal: 1` e tem a `Origin` conferida |
+| Clickjacking | `X-Frame-Options: DENY` + `frame-ancestors 'none'` |
+| Injeção SQL | 100% consultas parametrizadas |
+| Escalada de privilégio | Perfil e unidade checados **no servidor** em toda rota. Não é possível remover o último admin |
+| Vazamento por erro | Erros 500 retornam mensagem genérica. Logs ocultam cookies |
+| Container | Usuário sem root, sistema de arquivos somente leitura (exceto `/data`), `cap_drop: ALL`, `no-new-privileges` |
+| Senhas de equipamentos | **O portal não guarda.** Use um cofre (Vaultwarden/Passbolt). O portal guarda só IP e forma de acesso |
+
+## Auditoria
+
+Ficam registrados login (sucesso, falha e bloqueio), logout, ativação e falhas do 2FA, uso de código de recuperação, troca de senha, troca de unidade, criação, edição e exclusão de qualquer cadastro, e todas as ações administrativas. Cada registro guarda **quem, quando, IP, ação, unidade e alvo**. Senhas e códigos nunca entram no log.
 
 ## LGPD
 
-- **Dados pessoais tratados:** usuário de rede, nome e IP de acesso (colaboradores), além de nome/telefone/e-mail de contatos de fornecedores.
-- **Base legal:** execução de contrato e legítimo interesse (operação de TI).
-- **Minimização:** o portal **não** armazena dados de pacientes nem dados de saúde. Os sistemas clínicos (RIS, PACS etc.) só aparecem como link.
-- **Retenção:** logs de auditoria por 6 meses (Marco Civil, art. 15), com expurgo automático depois disso.
-- **Acesso:** restrito à rede interna/VPN.
-- **Repositório:** IPs, nomes de servidores e contatos **nunca** entram no código. Ficam no banco, cadastrados pela interface.
+| Item | Como está |
+|---|---|
+| **Dados pessoais tratados** | Colaboradores: login, nome, e-mail, IP e horários de acesso. Fornecedores: nome, telefone, WhatsApp e e-mail de contato |
+| **Dados de pacientes** | **Nenhum.** RIS, PACS e outros sistemas clínicos aparecem só como link |
+| **Base legal** | Execução de contrato e legítimo interesse (operação e segurança de TI), art. 7º, V e IX |
+| **Finalidade** | Controle de acesso, rastreabilidade e organização do suporte de TI |
+| **Minimização** | Só o necessário. Sem foto, documento ou dado sensível |
+| **Retenção** | Auditoria por 180 dias (Marco Civil, art. 15), com expurgo automático diário. Sessões expiradas são apagadas a cada 15 min |
+| **Segurança (art. 46)** | 2FA obrigatório, criptografia dos segredos, controle de acesso por perfil e unidade, auditoria |
+| **Direitos do titular** | O admin consegue localizar, corrigir e desativar o cadastro de um colaborador |
+| **Repositório** | IPs, nomes de servidores e contatos **nunca** entram no código, só no banco |
+
+> Recomendação: deixar o repositório GitHub **privado**. O código não tem dados sensíveis, mas a arquitetura da infraestrutura também é informação a proteger.
+
+## Roadmap
+
+- [x] **0.1:** telas de login, seleção de unidade e portal
+- [x] **0.2:** backend, login com 2FA, links, servidores, fornecedores, projetos/kanban, GLPI (leitura), administração, auditoria
+- [ ] **0.3:**
+  - [ ] Abrir chamado no GLPI direto do portal
+  - [ ] Ícones e favicons dos sistemas
+  - [ ] Favoritos por usuário
+  - [ ] Exportar cadastros para CSV
+- [ ] **0.4:**
+  - [ ] Login opcional via OIDC (Keycloak) ou LDAP (AD/UCS), mantendo o 2FA
+  - [ ] Status online/offline dos equipamentos (ping/HTTP)
+- [ ] **0.5:**
+  - [ ] Notificações de prazos de projetos
+  - [ ] Comentários nas tarefas
+  - [ ] Anexos
+- [ ] **1.0 produto:**
+  - [ ] Multiempresa (cada cliente com suas unidades)
+  - [ ] Marca personalizável por cliente

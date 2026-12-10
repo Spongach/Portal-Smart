@@ -7,6 +7,7 @@
   <title>Selecionar unidade · Portal Smart</title>
   <link rel="icon" href="assets/img/logo-smart.svg" type="image/svg+xml">
   <link rel="stylesheet" href="assets/css/style.css">
+  <link rel="stylesheet" href="assets/css/componentes.css">
 </head>
 <body>
   <main class="fundo">
@@ -17,8 +18,9 @@
       </div>
 
       <h1 id="titulo-unidade">Olá, <span id="nome-usuario"></span>!</h1>
-      <p class="sub">Selecione a unidade que você vai acessar. Você pode trocar depois pelo canto superior direito.</p>
+      <p class="sub">Selecione a unidade que você vai acessar. Depois dá pra trocar pelo canto superior direito.</p>
 
+      <div class="mensagem-erro" id="erro" role="alert"></div>
       <div class="grade-unidades" id="grade-unidades" role="radiogroup" aria-label="Unidades"></div>
 
       <div class="linha-acoes">
@@ -28,7 +30,6 @@
     </section>
   </main>
 
-  <script src="assets/js/config.js"></script>
   <script src="assets/js/core.js"></script>
   <script src="assets/js/unidade.js"></script>
 </body>
