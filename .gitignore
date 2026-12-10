@@ -1,0 +1,18 @@
+# Segredos e variáveis de ambiente — NUNCA versionar
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Dados locais
+data/
+*.db
+*.sqlite
+
+# Sistema / editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+node_modules/

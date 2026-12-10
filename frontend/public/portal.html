@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Portal Smart</title>
+  <link rel="icon" href="assets/img/logo-smart.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body class="portal">
+  <header class="topo">
+    <div class="logo pequena">
+      <img src="assets/img/logo-smart.svg" alt="">
+      <div class="logo-texto"><strong>Smart</strong><span>Tecnologia</span></div>
+    </div>
+
+    <div class="topo-direita">
+      <!-- Seletor de unidade (canto superior direito) -->
+      <div class="seletor-unidade" id="seletor-unidade">
+        <button type="button" class="seletor-botao" id="seletor-botao" aria-haspopup="menu" aria-expanded="false">
+          <span class="unidade-sigla" id="seletor-sigla"></span>
+          <span class="rotulo"><small>Unidade</small><strong id="seletor-nome"></strong></span>
+          <svg class="seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <div class="menu-suspenso" role="menu" id="menu-unidades">
+          <div class="titulo-menu">Trocar de unidade</div>
+        </div>
+      </div>
+
+      <!-- Menu do usuário -->
+      <div class="menu-usuario" id="menu-usuario">
+        <button type="button" class="avatar" id="avatar" aria-haspopup="menu" aria-expanded="false" aria-label="Menu do usuário"></button>
+        <div class="menu-suspenso" role="menu">
+          <div class="quem"><strong id="usuario-nome"></strong><span id="usuario-login"></span></div>
+          <button type="button" class="menu-item perigo" id="btn-sair" role="menuitem">Sair</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="conteudo">
+    <section class="cabecalho-unidade">
+      <div>
+        <small>Você está em</small>
+        <h1 id="titulo-unidade"></h1>
+        <p id="cidade-unidade"></p>
+      </div>
+      <div class="busca">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+        <input type="search" id="busca" placeholder="Buscar sistemas, links, contatos…" aria-label="Buscar">
+      </div>
+    </section>
+
+    <section class="secao">
+      <div class="secao-topo">
+        <h2>Sistemas e links <span id="contagem-links"></span></h2>
+      </div>
+      <div id="area-links"></div>
+    </section>
+
+    <section class="secao">
+      <div class="secao-topo"><h2>Módulos</h2></div>
+      <div class="grade-modulos" id="grade-modulos"></div>
+    </section>
+  </main>
+
+  <script src="assets/js/config.js"></script>
+  <script src="assets/js/core.js"></script>
+  <script src="assets/js/portal.js"></script>
+</body>
+</html>

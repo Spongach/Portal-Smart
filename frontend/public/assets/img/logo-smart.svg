@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <!-- Logo provisória (branca). Substitua este arquivo pela logo oficial da Smart mantendo o mesmo nome. -->
+  <rect x="3" y="3" width="58" height="58" rx="16" stroke="#ffffff" stroke-width="3.5"/>
+  <path d="M43 21.5c-2.2-2.9-6-4.5-10.6-4.5-6.6 0-11 3.4-11 8.2 0 4.6 3.6 6.7 10.2 8.1 5.4 1.1 7.6 2.3 7.6 4.9 0 2.8-3 4.8-7.3 4.8-4.5 0-8.1-1.9-10.2-5"
+        stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="43" cy="21.5" r="3.2" fill="#ffffff"/>
+  <circle cx="21.7" cy="42" r="3.2" fill="#ffffff"/>
+</svg>

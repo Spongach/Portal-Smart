@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Selecionar unidade · Portal Smart</title>
+  <link rel="icon" href="assets/img/logo-smart.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+  <main class="fundo">
+    <section class="cartao largo" aria-labelledby="titulo-unidade">
+      <div class="logo">
+        <img src="assets/img/logo-smart.svg" alt="">
+        <div class="logo-texto"><strong>Smart</strong><span>Tecnologia</span></div>
+      </div>
+
+      <h1 id="titulo-unidade">Olá, <span id="nome-usuario"></span>!</h1>
+      <p class="sub">Selecione a unidade que você vai acessar. Você pode trocar depois pelo canto superior direito.</p>
+
+      <div class="grade-unidades" id="grade-unidades" role="radiogroup" aria-label="Unidades"></div>
+
+      <div class="linha-acoes">
+        <button type="button" class="botao-sec" id="btn-sair">Sair</button>
+        <button type="button" class="botao" id="btn-continuar" disabled>Selecione uma unidade</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="assets/js/config.js"></script>
+  <script src="assets/js/core.js"></script>
+  <script src="assets/js/unidade.js"></script>
+</body>
+</html>
